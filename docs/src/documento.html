@@ -805,17 +805,17 @@ export default function () {
 <div class="adr"><div class="h"><span>ADR-04</span>Backend en Java 21 + Spring Boot 3</div><div class="b">
 <p><b>Alternativas:</b> .NET 8; Node.js (NestJS); Go.</p>
 <ul><li><b>Madurez en el sector financiero</b> y en integración con sistemas legados (MQ, SOAP, ISO 20022), Spring Security con soporte OAuth/DPoP, Resilience4j.</li>
-<li><b>Hilos virtuales (Project Loom)</b> para alta concurrencia de E/S con modelo de programación simple; tipado fuerte para reglas monetarias (<code>BigDecimal</code>).</li></ul></div></div>
+<li><b>Hilos virtuales (Project Loom)</b> para alta concurrencia de E/S con modelo de programación simple; tipado fuerte para reglas monetarias (<code>BigDecimal</code>) — OpenJDK JEP 444 (<i>Virtual Threads</i>); Bloch, <i>Effective Java</i> (3.ª ed.), ítem 60: evitar <code>float</code>/<code>double</code> cuando se requieren resultados exactos.</li></ul></div></div>
 
 <div class="adr"><div class="h"><span>ADR-05</span>SPA en Angular</div><div class="b">
 <p><b>Alternativas:</b> React; Vue.</p>
 <ul><li><b>Seguridad por defecto</b> (sanitización contra XSS, CSRF, Trusted Types) — OWASP Cheat Sheet: Angular Security.</li>
-<li><b>Framework opinado</b> que reduce variabilidad entre equipos (consistencia arquitectónica) y ofrece LTS predecible. Detalle en 9.1.</li></ul></div></div>
+<li><b>Framework opinado</b> que reduce variabilidad entre equipos (consistencia arquitectónica) y ofrece LTS predecible — Martin, <i>Clean Architecture</i> (límites y reglas uniformes); política oficial de versiones de Angular (18 meses de soporte por versión mayor). Detalle en 9.1.</li></ul></div></div>
 
 <div class="adr"><div class="h"><span>ADR-06</span>App móvil en Flutter</div><div class="b">
 <p><b>Alternativas:</b> React Native; nativo (Swift/Kotlin).</p>
 <ul><li><b>Compilación AOT</b>: rendimiento predecible y mayor resistencia a ingeniería inversa (OWASP MASVS-RESILIENCE).</li>
-<li><b>Un solo código con UI idéntica</b> en ambas plataformas, reduciendo costo y tiempo de pruebas. Nativo descartado por duplicar equipos. Detalle en 9.2.</li></ul></div></div>
+<li><b>Un solo código con UI idéntica</b> en ambas plataformas, reduciendo costo y tiempo de pruebas — <i>Flutter architectural overview</i> (flutter.dev): motor de renderizado propio, independiente de los widgets nativos. Nativo descartado por duplicar equipos. Detalle en 9.2.</li></ul></div></div>
 
 <div class="adr"><div class="h"><span>ADR-07</span>Backend for Frontend por canal</div><div class="b">
 <p><b>Alternativas:</b> API única de propósito general; GraphQL federado.</p>
@@ -830,13 +830,13 @@ export default function () {
 
 <div class="adr"><div class="h"><span>ADR-09</span>Biometría como desbloqueo de llave ligada al dispositivo</div><div class="b">
 <p><b>Alternativas:</b> enviar plantilla biométrica al servidor; "recordar contraseña" en el dispositivo.</p>
-<ul><li><b>Modelo FIDO / WebAuthn</b>: la biometría nunca sale del dispositivo; el servidor sólo valida una firma, resistente a phishing y a filtraciones masivas.</li>
+<ul><li><b>Modelo FIDO / WebAuthn</b>: la biometría nunca sale del dispositivo; el servidor sólo valida una firma, resistente a phishing y a filtraciones masivas — FIDO Alliance; W3C <i>Web Authentication (WebAuthn) Level 2</i>.</li>
 <li><b>NIST SP 800-63B</b>: la biometría debe usarse junto con un autenticador físico (posesión), no como secreto único. Minimiza datos sensibles bajo la LOPDP.</li></ul></div></div>
 
 <div class="adr"><div class="h"><span>ADR-10</span>Amazon API Gateway como punto de entrada</div><div class="b">
 <p><b>Alternativas:</b> Kong / Apigee autogestionados; sólo Ingress de Kubernetes.</p>
 <ul><li><b>Patrón API Gateway</b> (Richardson, microservices.io): políticas transversales centralizadas fuera de los servicios.</li>
-<li><b>Servicio gestionado</b> con alta disponibilidad, integración nativa con WAF, Lambda Authorizer y VPC Link, sin operar clústeres adicionales. Apigee aportaría monetización y portal avanzado, no requeridos hoy.</li></ul></div></div>
+<li><b>Servicio gestionado</b> con alta disponibilidad, integración nativa con WAF, Lambda Authorizer y VPC Link, sin operar clústeres adicionales — AWS Well-Architected, pilar de Excelencia Operativa (preferir servicios gestionados). Apigee aportaría monetización y portal avanzado, no requeridos hoy.</li></ul></div></div>
 
 <div class="adr"><div class="h"><span>ADR-11</span>Persistencia políglota y base por servicio</div><div class="b">
 <p><b>Alternativas:</b> base de datos compartida; un único motor para todo.</p>
@@ -877,11 +877,11 @@ export default function () {
 <div class="adr"><div class="h"><span>ADR-18</span>Service mesh Istio con mTLS</div><div class="b">
 <p><b>Alternativas:</b> TLS gestionado por cada servicio; Linkerd; AWS App Mesh (fin de soporte 2026).</p>
 <ul><li><b>Zero Trust</b> (NIST SP 800-207): autenticación y autorización en cada llamada, independiente de la red.</li>
-<li><b>Resiliencia y telemetría uniformes</b> (timeouts, reintentos, métricas) sin código repetido en cada servicio. Linkerd es más liviano; Istio se elige por políticas de autorización más ricas.</li></ul></div></div>
+<li><b>Resiliencia y telemetría uniformes</b> (timeouts, reintentos, métricas) sin código repetido en cada servicio — patrón <i>Sidecar</i> (Burns, <i>Designing Distributed Systems</i>). Linkerd es más liviano; Istio se elige por políticas de autorización más ricas.</li></ul></div></div>
 
 <div class="adr"><div class="h"><span>ADR-19</span>Observabilidad con OpenTelemetry y SLOs</div><div class="b">
 <p><b>Alternativas:</b> agentes propietarios (Datadog, Dynatrace); sólo CloudWatch.</p>
-<ul><li><b>Estándar abierto CNCF</b> que evita lock-in y unifica trazas, métricas y logs.</li>
+<ul><li><b>Estándar abierto CNCF</b> que evita lock-in y unifica trazas, métricas y logs — especificación OpenTelemetry (CNCF); W3C <i>Trace Context</i> para la propagación entre servicios.</li>
 <li><b>Alertas basadas en SLO y burn-rate</b> — Google, <i>The Site Reliability Workbook</i>, cap. 5: menos ruido, alertas sobre lo que afecta al cliente.</li></ul></div></div>
 
 <div class="adr"><div class="h"><span>ADR-20</span>Notificaciones multicanal con fallback</div><div class="b">
