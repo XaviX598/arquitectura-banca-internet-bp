@@ -1,0 +1,32 @@
+%% Secuencia: Inicio de sesión SPA con patrón BFF (Token Handler) + Authorization Code + PKCE + PAR
+sequenceDiagram
+    autonumber
+    actor U as Cliente
+    participant SPA as SPA Angular
+    participant BFF as BFF Web
+    participant R as Redis (sesiones)
+    participant IdP as IdP OAuth 2.0 / OIDC
+    participant API as API Gateway + MS
+
+    U->>SPA: Clic en Iniciar sesión
+    SPA->>BFF: GET /auth/login
+    BFF->>BFF: Genera state, nonce y code_verifier (PKCE S256)
+    BFF->>IdP: POST /par (client auth: private_key_jwt, code_challenge, scope)
+    IdP-->>BFF: request_uri (vida 60 s)
+    BFF-->>SPA: 302 a /authorize?request_uri=...
+    SPA->>IdP: Navegación de página completa a /authorize
+    IdP->>U: Pide usuario + clave o passkey (FIDO2)
+    U->>IdP: Credenciales + segundo factor (OTP / push)
+    IdP-->>SPA: 302 a /auth/callback?code=...&state=...
+    SPA->>BFF: GET /auth/callback?code&state
+    BFF->>BFF: Valida state
+    BFF->>IdP: POST /token (code + code_verifier + private_key_jwt)
+    IdP-->>BFF: access_token (5 min) + refresh_token (rotativo) + id_token
+    BFF->>R: Guarda tokens cifrados asociados al id de sesión
+    BFF-->>SPA: Set-Cookie __Host-sid (HttpOnly, Secure, SameSite=Strict)
+    Note over SPA,BFF: Los tokens NUNCA llegan al navegador: XSS no puede robarlos
+    SPA->>BFF: GET /api/movimientos (cookie + cabecera anti-CSRF)
+    BFF->>R: Obtiene access_token de la sesión
+    BFF->>API: GET /v1/movements (Authorization: Bearer)
+    API-->>BFF: 200 movimientos
+    BFF-->>SPA: 200 JSON

@@ -1,0 +1,42 @@
+%% Secuencia: Onboarding de nuevo cliente con reconocimiento facial
+sequenceDiagram
+    autonumber
+    actor U as Nuevo cliente
+    participant App as App Flutter
+    participant BFF as BFF Móvil
+    participant ONB as MS Onboarding
+    participant BIO as Proveedor biométrico
+    participant RC as Registro Civil
+    participant KYC as Listas KYC / AML
+    participant IdP as IdP OAuth 2.0
+    participant K as MSK (eventos)
+
+    U->>App: Inicia registro, acepta términos y tratamiento de datos (LOPDP)
+    App->>App: Verifica integridad (App Attest / Play Integrity) y RASP
+    App->>BFF: POST /onboarding (cédula, celular, token de atestación)
+    BFF->>ONB: Crea proceso (estado INICIADO)
+    ONB->>U: OTP al celular para validar número
+    U->>App: Captura de cédula (anverso y reverso)
+    App->>ONB: Imágenes cifradas
+    ONB->>BIO: OCR + autenticidad del documento
+    BIO-->>ONB: Documento válido (DOC_OK)
+    U->>App: Selfie con prueba de vida
+    App->>ONB: Video / frames cifrados
+    ONB->>BIO: Liveness (PAD ISO 30107-3) + face match 1:1
+    BIO->>RC: Consulta foto y datos oficiales
+    RC-->>BIO: Datos de identidad
+    BIO-->>ONB: Score de similitud 0.98 y liveness OK (ROSTRO_OK)
+    ONB->>KYC: Screening PEP / listas restrictivas
+    KYC-->>ONB: Sin coincidencias (KYC_OK)
+    alt Score bajo o alerta KYC
+        ONB-->>App: Derivar a revisión manual o agencia
+    else Validación exitosa
+        U->>App: Define usuario y clave y habilita huella
+        App->>App: Genera par de llaves en Secure Enclave / StrongBox
+        App->>ONB: Llave pública + credenciales
+        ONB->>IdP: Crea usuario, registra autenticador del dispositivo (Admin API mTLS)
+        IdP-->>ONB: Usuario ACTIVO
+        ONB->>K: OnboardingCompleted + AuditEvent
+        ONB-->>App: Registro exitoso
+        App->>IdP: Primer login con Auth Code + PKCE
+    end

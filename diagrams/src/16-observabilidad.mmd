@@ -1,0 +1,42 @@
+%% Observabilidad, monitoreo y auto-healing
+flowchart LR
+    subgraph src["Fuentes de telemetría"]
+        ms["<b>Microservicios</b><br/><i>OpenTelemetry SDK · Micrometer · logs JSON con traceId</i>"]
+        k8s["<b>EKS / Istio</b><br/><i>métricas de pods, mesh y nodos</i>"]
+        aws["<b>Servicios AWS</b><br/><i>CloudWatch metrics</i>"]
+        fe["<b>Front-end</b><br/><i>CloudWatch RUM · Crashlytics</i>"]
+        syn["<b>Synthetics</b><br/><i>canaries de login, consulta y transferencia cada 1 min</i>"]
+    end
+
+    adot["<b>ADOT Collector</b><br/><i>DaemonSet · muestreo por cola</i>"]
+
+    subgraph store["Almacenamiento"]
+        amp[("<b>Amazon Managed Prometheus</b><br/><i>métricas</i>")]
+        xr[("<b>AWS X-Ray</b><br/><i>trazas distribuidas</i>")]
+        cwl[("<b>CloudWatch Logs → OpenSearch</b><br/><i>logs (PII enmascarada)</i>")]
+    end
+
+    amg["<b>Amazon Managed Grafana</b><br/><i>dashboards: golden signals, SLOs, negocio (transferencias/min, tasa de éxito)</i>"]
+    alert["<b>Alertas por burn-rate de SLO</b><br/><i>Alertmanager / CloudWatch Alarms</i>"]
+    oncall["<b>PagerDuty / Opsgenie + Teams</b><br/><i>guardia 24x7 · runbooks</i>"]
+    heal["<b>Auto-healing</b><br/><i>liveness/readiness probes · HPA/KEDA · Karpenter · Argo Rollouts rollback · SSM Automation</i>"]
+    siem["<b>Security Hub · GuardDuty → SIEM</b>"]
+
+    ms & k8s --> adot
+    adot --> amp & xr & cwl
+    aws --> amp
+    fe --> cwl
+    syn --> alert
+    amp & xr & cwl --> amg
+    amp --> alert --> oncall
+    alert --> heal
+    cwl --> siem
+
+    classDef comp fill:#85bbf0,stroke:#5d82a8,color:#000
+    classDef aws fill:#fff4e5,stroke:#ff9900,color:#232f3e,stroke-width:2px
+    classDef red fill:#fdecea,stroke:#c0392b,color:#7b241c
+    class ms,k8s,fe comp
+    class aws,syn,adot,amp,xr,cwl,amg aws
+    class alert,oncall,heal,siem red
+    style src fill:#fafafa,stroke:#999,stroke-dasharray:6 4
+    style store fill:#fffaf2,stroke:#ff9900,stroke-dasharray:6 4

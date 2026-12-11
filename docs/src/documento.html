@@ -1,0 +1,951 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Arquitectura de Banca por Internet BP</title>
+<link rel="stylesheet" href="estilos.css">
+</head>
+<body>
+
+<!-- ============================ PORTADA ============================ -->
+<section class="cover">
+  <div>
+    <div class="tag">Documento de Arquitectura de Solución · Reto Técnico</div>
+    <div class="bar"></div>
+    <h1>Sistema de Banca por Internet BP</h1>
+    <div class="sub">Diseño de arquitectura con Modelo C4 (Contexto, Contenedores y Componentes), infraestructura en AWS, seguridad, alta disponibilidad, recuperación ante desastres, observabilidad y estrategia de pruebas.</div>
+    <div class="chips" style="margin-top:18px">
+      <span>Microservicios + Event-Driven</span><span>AWS Multi-AZ / Multi-Región</span><span>OAuth 2.0 · OIDC · FAPI 2.0</span>
+      <span>Onboarding biométrico</span><span>CQRS · Saga · Outbox</span><span>Auditoría inmutable</span><span>DevSecOps</span>
+    </div>
+  </div>
+  <table>
+    <tr><td>Cliente</td><td><b>BP — Entidad financiera</b></td></tr>
+    <tr><td>Rol</td><td>Arquitecto de Soluciones</td></tr>
+    <tr><td>Versión</td><td>1.0</td></tr>
+    <tr><td>Fecha</td><td>Diciembre 2026</td></tr>
+    <tr><td>Clasificación</td><td>Uso interno</td></tr>
+  </table>
+</section>
+
+<!-- ============================ ÍNDICE ============================ -->
+<h1 id="indice">Contenido</h1>
+<div class="toc">
+<ol>
+  <li><b>1</b> Resumen ejecutivo</li>
+  <li><b>2</b> Alcance, requerimientos y supuestos</li>
+  <li><b>3</b> Principios y estilo arquitectónico</li>
+  <li><b>4</b> C4 · Diagrama de Contexto</li>
+  <li><b>5</b> C4 · Diagrama de Contenedores</li>
+  <li><b>6</b> C4 · Diagramas de Componentes</li>
+  <li><b>7</b> Arquitectura de autenticación y autorización</li>
+  <li><b>8</b> Integración con Onboarding (reconocimiento facial)</li>
+  <li><b>9</b> Arquitectura Front-end y Móvil</li>
+  <li><b>10</b> Capa de integración, microservicios y patrones</li>
+  <li><b>11</b> Arquitectura de acceso a datos y clientes frecuentes</li>
+  <li><b>12</b> Solución de auditoría</li>
+  <li><b>13</b> Notificaciones</li>
+  <li><b>14</b> Infraestructura cloud, HA, tolerancia a fallos y DR</li>
+  <li><b>15</b> Seguridad</li>
+  <li><b>16</b> Monitoreo y observabilidad</li>
+  <li><b>17</b> Excelencia operativa y auto-healing</li>
+  <li><b>18</b> Estrategia de pruebas (valor agregado)</li>
+  <li><b>19</b> Marco normativo y estándares</li>
+  <li><b>20</b> Manejo de costos (FinOps)</li>
+  <li><b>21</b> Registro de decisiones de arquitectura (ADR)</li>
+  <li><b>22</b> Hoja de ruta, riesgos y mitigaciones</li>
+  <li><b>23</b> Glosario y referencias</li>
+</ol>
+</div>
+<div class="callout info"><b>Cómo leer este documento.</b> Las secciones 4 a 6 contienen los entregables C4. Cada decisión relevante se justifica en el lugar donde aparece y se consolida en la sección 21 (ADR), donde cada una incluye las alternativas evaluadas y al menos dos justificaciones teóricas. Los diagramas fueron generados como código (Mermaid / SVG) y se publican en el repositorio junto al PDF, en resolución completa.</div>
+<p class="legend"><b>Convenciones de color en los diagramas:</b>
+<span style="background:#08427b;color:#fff">Persona</span>
+<span style="background:#1168bd;color:#fff">Sistema BP</span>
+<span style="background:#438dd5;color:#fff">Contenedor</span>
+<span style="background:#85bbf0">Componente</span>
+<span style="background:#fff4e5;border:1px solid #ff9900">Servicio cloud AWS</span>
+<span style="background:#5b7a99;color:#fff">Sistema existente BP</span>
+<span style="background:#8c8c8c;color:#fff">Sistema externo</span></p>
+
+<!-- ============================ 1. RESUMEN ============================ -->
+<h1 id="resumen">1. Resumen ejecutivo</h1>
+<p>BP requiere un sistema de banca por internet que permita a sus clientes consultar el histórico de movimientos, realizar transferencias y pagos entre cuentas propias e interbancarias, y registrarse desde el celular con reconocimiento facial. La información del cliente proviene de dos sistemas existentes (la <b>plataforma Core</b> y un <b>sistema complementario</b>), toda acción debe quedar en una <b>base de auditoría</b> y la normativa obliga a <b>notificar cada movimiento</b> por al menos dos canales.</p>
+<p>La solución propuesta es una <b>arquitectura de microservicios orientada a eventos, desplegada en AWS</b>, con dos canales (SPA en <b>Angular</b> y app en <b>Flutter</b>), un patrón <b>Backend for Frontend</b> por canal, un <b>API Gateway</b> como punto único de entrada, una <b>capa anticorrupción</b> que aísla al Core, y un <b>bus de eventos Kafka (Amazon MSK)</b> que desacopla notificaciones, auditoría y la proyección de movimientos.</p>
+
+<div class="kpis">
+  <div class="kpi"><div class="v">99,95 %</div><div class="l">Disponibilidad objetivo (SLO) de canales digitales</div></div>
+  <div class="kpi"><div class="v">RPO ≤ 1 min</div><div class="l">Pérdida máxima de datos ante desastre regional (real ≈ 1 s)</div></div>
+  <div class="kpi"><div class="v">RTO ≤ 15 min</div><div class="l">Tiempo máximo de recuperación regional (Warm Standby)</div></div>
+  <div class="kpi"><div class="v">p95 &lt; 300 ms</div><div class="l">Latencia de consultas (cliente frecuente &lt; 50 ms en caché)</div></div>
+</div>
+
+<table>
+<thead><tr><th style="width:24%">Requerimiento del reto</th><th>Respuesta de la arquitectura</th><th style="width:9%">Sección</th></tr></thead>
+<tbody>
+<tr><td>2 front-ends: SPA + app multiplataforma (2 opciones)</td><td>SPA <b>Angular 19</b> (vs React) y app <b>Flutter 3</b> (vs React Native), cada uno con su BFF.</td><td>9</td></tr>
+<tr><td>Autenticación OAuth 2.0 con producto existente</td><td><b>Authorization Code + PKCE</b> en ambos canales; SPA con <b>BFF Token Handler</b>; móvil con <b>AppAuth + DPoP</b>; perfil <b>FAPI 2.0</b> (PAR, rotación de refresh tokens) y step-up para operaciones sensibles.</td><td>7</td></tr>
+<tr><td>Onboarding con reconocimiento facial; luego usuario/clave, huella u otro</td><td>Proceso orquestado con <b>liveness ISO 30107-3 + face match 1:1</b> contra Registro Civil, KYC/AML y <b>llave criptográfica ligada al dispositivo</b> (Secure Enclave / StrongBox) desbloqueada con biometría; passkeys FIDO2 en web.</td><td>8</td></tr>
+<tr><td>Datos de 2 sistemas (Core + complementario)</td><td>Adaptadores ACL con Circuit Breaker, patrón <b>Aggregator</b> en MS Clientes y <b>CDC (Debezium)</b> desde el Core.</td><td>10–11</td></tr>
+<tr><td>Persistencia para clientes frecuentes (patrones)</td><td><b>Repository + Decorator (proxy de caché) + Cache-Aside + Strategy (TTL) + Observer (invalidación por CDC)</b> sobre ElastiCache Redis, con precarga del Top-N.</td><td>11</td></tr>
+<tr><td>Base de auditoría de todas las acciones</td><td>Eventos de auditoría vía <b>Outbox → Kafka</b>, almacenamiento <b>append-only</b> en DynamoDB con <b>hash encadenado firmado con KMS</b> y archivo <b>WORM</b> en S3 Object Lock.</td><td>12</td></tr>
+<tr><td>Notificaciones (mín. 2 sistemas)</td><td><b>Push (FCM/APNs)</b>, <b>e-mail (Amazon SES)</b> y <b>SMS (AWS End User Messaging)</b>, con proveedor alterno (Twilio) y fallback automático.</td><td>13</td></tr>
+<tr><td>API Gateway + 3 servicios (y libertad de agregar)</td><td>Clientes, Movimientos, Transferencias y Pagos + <b>Onboarding, Límites y Riesgo, Notificaciones, Auditoría, Adaptadores Core/Complementario</b> y 2 BFF.</td><td>10</td></tr>
+<tr><td>HA, tolerancia a fallos, DR, seguridad, monitoreo, auto-healing</td><td>3 AZ + región DR en <b>Warm Standby</b>, Route 53 ARC, Aurora Global DB, DynamoDB Global Tables, Istio mTLS, OpenTelemetry, SLOs con burn-rate, Argo Rollouts con rollback automático.</td><td>14–17</td></tr>
+<tr><td>Normativa y costos</td><td>LOPDP, normas de la Superintendencia de Bancos, prevención de lavado (UAFE), PCI DSS, ISO 27001, NIST, OWASP; estimación mensual y palancas FinOps.</td><td>19–20</td></tr>
+<tr><td><b>Valor agregado</b></td><td>Diagramas de secuencia, estrategia de pruebas con ejemplos de código (ArchUnit, Pact, k6), pipeline DevSecOps, modelo de amenazas STRIDE, SLOs, roadmap y matriz de riesgos.</td><td>18, 22</td></tr>
+</tbody></table>
+
+<!-- ============================ 2. ALCANCE ============================ -->
+<h1 id="alcance">2. Alcance, requerimientos y supuestos</h1>
+<h2>2.1 Requerimientos funcionales</h2>
+<table>
+<thead><tr><th style="width:8%">ID</th><th>Requerimiento</th><th style="width:30%">Contenedores principales</th></tr></thead>
+<tbody>
+<tr><td>RF-01</td><td>Consultar datos básicos y detalle del cliente y sus productos.</td><td>BFF, MS Clientes, ACL Core, Adaptador Complementario</td></tr>
+<tr><td>RF-02</td><td>Consultar histórico de movimientos con filtros y paginación.</td><td>BFF, MS Movimientos (modelo de lectura CQRS)</td></tr>
+<tr><td>RF-03</td><td>Transferencias entre cuentas propias.</td><td>MS Transferencias, ACL Core</td></tr>
+<tr><td>RF-04</td><td>Transferencias interbancarias y pagos de servicios.</td><td>MS Transferencias, Red Interbancaria, MS Límites y Riesgo</td></tr>
+<tr><td>RF-05</td><td>Onboarding de nuevos clientes con reconocimiento facial en la app.</td><td>App, MS Onboarding, proveedor biométrico, IdP</td></tr>
+<tr><td>RF-06</td><td>Ingreso con usuario y clave, huella / rostro (biometría del dispositivo) o passkey.</td><td>IdP, App, BFF</td></tr>
+<tr><td>RF-07</td><td>Notificar al cliente cada movimiento por al menos dos canales.</td><td>MS Notificaciones, SES, SMS, FCM/APNs</td></tr>
+<tr><td>RF-08</td><td>Registrar en auditoría toda acción del cliente y permitir su consulta a Cumplimiento.</td><td>MS Auditoría, DynamoDB, S3 Object Lock</td></tr>
+</tbody></table>
+
+<h2>2.2 Requerimientos no funcionales (atributos de calidad)</h2>
+<table>
+<thead><tr><th style="width:18%">Atributo</th><th>Objetivo medible</th><th style="width:34%">Táctica principal</th></tr></thead>
+<tbody>
+<tr><td>Disponibilidad</td><td>SLO 99,95 % mensual en login, consultas y transferencias (≈ 22 min de indisponibilidad/mes).</td><td>3 AZ, réplicas, región DR, degradación controlada.</td></tr>
+<tr><td>Recuperación</td><td>RPO ≤ 1 min · RTO ≤ 15 min ante pérdida de una región.</td><td>Warm Standby + replicación asíncrona gestionada.</td></tr>
+<tr><td>Rendimiento</td><td>Consultas p95 &lt; 300 ms; transferencia propia p95 &lt; 1,5 s; 1.500 req/s en pico (quincena, 08:00–10:00).</td><td>Caché, CQRS, autoescalado, cercanía de red.</td></tr>
+<tr><td>Seguridad</td><td>NIST SP 800-63B AAL2 para login y AAL2+ con step-up para transferencias; cifrado en tránsito y reposo 100 %.</td><td>FAPI 2.0, mTLS, KMS, WAF, defensa en profundidad.</td></tr>
+<tr><td>Auditabilidad</td><td>100 % de acciones registradas; integridad verificable; retención según norma (mín. 7 años, a confirmar con Cumplimiento).</td><td>Outbox, hash encadenado, WORM.</td></tr>
+<tr><td>Escalabilidad</td><td>Crecer 3x sin rediseño.</td><td>Servicios sin estado, particionamiento Kafka, Aurora readers.</td></tr>
+<tr><td>Mantenibilidad</td><td>Despliegues independientes por servicio, diarios, sin ventana de mantenimiento.</td><td>Microservicios, contratos versionados, canary.</td></tr>
+</tbody></table>
+
+<h2>2.3 Supuestos</h2>
+<ul>
+<li>BP opera en Ecuador; el Core bancario y el sistema complementario permanecen <b>on-premise</b> y exponen servicios (SOAP/REST/MQ) y acceso a logs de base de datos para CDC.</li>
+<li>El producto de identidad corporativo (p.ej. Keycloak, ForgeRock, Ping u Okta CIAM) soporta OIDC, PKCE, PAR, DPoP, políticas adaptativas y una API de administración.</li>
+<li>Volumen de referencia: 2 millones de clientes digitales, 400 mil usuarios activos diarios, 25 millones de consultas y 3 millones de transferencias/pagos al mes.</li>
+<li>La regulación permite el uso de nube pública con autorización del supervisor y contratos con cláusulas de auditoría, ubicación de datos y salida (exit plan).</li>
+</ul>
+
+<!-- ============================ 3. PRINCIPIOS ============================ -->
+<h1 id="principios">3. Principios y estilo arquitectónico</h1>
+<p>Antes de dibujar cajas conviene fijar los principios que guían cada decisión. Igual que en una obra civil primero se define el sistema estructural (muros portantes, columnas, juntas de dilatación) y después la distribución de ambientes, aquí primero definimos el estilo y luego los componentes.</p>
+<table>
+<thead><tr><th style="width:26%">Principio</th><th>Aplicación concreta</th></tr></thead>
+<tbody>
+<tr><td><b>Desacoplamiento por dominios (DDD)</b></td><td>Un microservicio por <i>bounded context</i> (Clientes, Movimientos, Transferencias, Onboarding, Notificaciones, Auditoría), cada uno dueño de sus datos.</td></tr>
+<tr><td><b>Sistema de registro único</b></td><td>El Core sigue siendo la fuente de verdad contable. Los modelos locales son proyecciones o cachés, nunca fuentes paralelas de saldos.</td></tr>
+<tr><td><b>Asíncrono por defecto, síncrono cuando el usuario espera</b></td><td>Consultas y débitos: síncronos con timeouts. Notificación, auditoría, proyecciones: eventos.</td></tr>
+<tr><td><b>Seguridad por diseño y Zero Trust</b></td><td>Ningún servicio confía en la red: mTLS con identidad de carga de trabajo, autorización en cada salto, mínimo privilegio.</td></tr>
+<tr><td><b>Diseñar para la falla</b></td><td>Timeouts, Circuit Breaker, Bulkhead, reintentos con backoff e idempotencia en todo llamado remoto.</td></tr>
+<tr><td><b>Arquitectura hexagonal en cada servicio</b></td><td>El dominio no depende de frameworks; los adaptadores se reemplazan sin tocar reglas de negocio (verificado con ArchUnit en CI).</td></tr>
+<tr><td><b>Todo como código</b></td><td>Infraestructura (Terraform), configuración (GitOps), diagramas (Mermaid), políticas (OPA / SCPs).</td></tr>
+<tr><td><b>Servicios gestionados primero</b></td><td>Usar servicios administrados de AWS cuando no son diferenciadores para reducir carga operativa.</td></tr>
+</tbody></table>
+
+<h2>3.1 ¿Por qué microservicios y no un monolito modular?</h2>
+<p>La pregunta es legítima: un monolito modular bien hecho es más simple y para muchos sistemas es la respuesta correcta. Aquí elegimos microservicios porque los requerimientos tienen <b>perfiles de carga y de criticidad muy distintos</b> (las consultas son 8x más frecuentes que las transferencias; el onboarding tiene picos de campaña; la auditoría es de escritura intensiva), <b>ciclos de cambio diferentes</b> (el front y los pagos cambian cada semana, la auditoría casi nunca) y <b>requisitos de aislamiento de fallas</b>: una caída del proveedor biométrico no puede afectar las transferencias. Se mitiga el costo de la complejidad distribuida con plataforma común (EKS + Istio + librerías compartidas) y una cantidad acotada de servicios (11 contenedores de backend), evitando nanoservicios. Ver ADR-01.</p>
+
+<!-- ============================ 4. CONTEXTO ============================ -->
+<section class="landscape">
+<h1 id="contexto">4. C4 · Diagrama de Contexto</h1>
+<p><b>Audiencia: usuarios no técnicos.</b> Muestra el sistema como una caja negra, quiénes lo usan y con qué otros sistemas conversa, en lenguaje de negocio.</p>
+<figure><img src="../../diagrams/png/01-c4-contexto.png" alt="Diagrama de contexto"><figcaption>Figura 1. C4 Nivel 1 — Contexto del Sistema de Banca por Internet BP.</figcaption></figure>
+</section>
+<h2>4.1 Descripción de actores y sistemas</h2>
+<table>
+<thead><tr><th style="width:24%">Elemento</th><th style="width:15%">Tipo</th><th>Descripción y relación</th></tr></thead>
+<tbody>
+<tr><td>Cliente de BP</td><td>Persona</td><td>Consulta su histórico de movimientos, transfiere entre sus cuentas y a otros bancos, y paga servicios desde la web o la app.</td></tr>
+<tr><td>Nuevo cliente</td><td>Persona</td><td>Se registra desde la app con su cédula y una selfie con prueba de vida. Desde ese momento ingresa con usuario y clave o con huella / rostro.</td></tr>
+<tr><td>Oficial de Cumplimiento / Seguridad</td><td>Persona</td><td>Consulta la bitácora de auditoría para investigaciones y requerimientos del regulador.</td></tr>
+<tr><td>Sistema de Banca por Internet BP</td><td>Sistema a construir</td><td>Ofrece todas las funciones digitales, registra cada acción y notifica cada movimiento.</td></tr>
+<tr><td>Plataforma Core Bancario</td><td>Sistema existente</td><td>Fuente oficial de clientes, cuentas, saldos y movimientos; ejecuta débitos y créditos.</td></tr>
+<tr><td>Sistema Complementario</td><td>Sistema existente</td><td>Aporta el detalle del cliente cuando se requiere (perfil ampliado, contacto, preferencias).</td></tr>
+<tr><td>Servidor de Identidad OAuth 2.0</td><td>Producto corporativo</td><td>Autentica usuarios y emite tokens. Se configura, no se programa.</td></tr>
+<tr><td>Proveedor de Verificación Biométrica</td><td>Externo</td><td>Valida que la persona es real (prueba de vida) y que coincide con su documento.</td></tr>
+<tr><td>Registro Civil</td><td>Externo</td><td>Fuente oficial de identidad para el contraste de datos y fotografía.</td></tr>
+<tr><td>Red de Pagos Interbancarios</td><td>Externo</td><td>Compensa y liquida transferencias hacia otros bancos (p.ej. SPI del Banco Central).</td></tr>
+<tr><td>Correo, SMS y Push</td><td>Externos / cloud</td><td>Canales para cumplir la obligación normativa de notificar cada movimiento.</td></tr>
+</tbody></table>
+
+<!-- ============================ 5. CONTENEDORES ============================ -->
+<section class="landscape">
+<h1 id="contenedores">5. C4 · Diagrama de Contenedores</h1>
+<p><b>Audiencia: equipo técnico.</b> Aplicaciones, servicios, bases de datos y mensajería, con los componentes cloud y los protocolos de cada conexión.</p>
+<figure><img src="../../diagrams/png/02-c4-contenedores.png" alt="Diagrama de contenedores"><figcaption>Figura 2. C4 Nivel 2 — Contenedores. Las llamadas BFF → microservicios usan REST/JSON sobre mTLS (Istio).</figcaption></figure>
+</section>
+<h2>5.1 Catálogo de contenedores</h2>
+<table>
+<thead><tr><th style="width:19%">Contenedor</th><th style="width:19%">Tecnología</th><th>Responsabilidad</th><th style="width:22%">Escalado / datos</th></tr></thead>
+<tbody>
+<tr><td>SPA Banca Web</td><td>Angular 19, TypeScript</td><td>UI web; no almacena tokens (sesión por cookie HttpOnly con el BFF).</td><td>Estáticos en S3 + CloudFront</td></tr>
+<tr><td>App Móvil BP</td><td>Flutter 3 (Dart)</td><td>UI móvil, onboarding facial, biometría, RASP, cert. pinning.</td><td>Distribución en tiendas</td></tr>
+<tr><td>CDN + WAF</td><td>CloudFront, AWS WAF, Shield Adv.</td><td>Terminación TLS cerca del usuario, filtrado OWASP, anti-DDoS, bot control.</td><td>Gestionado, global</td></tr>
+<tr><td>API Gateway</td><td>Amazon API Gateway (REST)</td><td>Entrada única: validación de esquema y token, throttling, cuotas, versionado.</td><td>Gestionado, regional</td></tr>
+<tr><td>BFF Web</td><td>Spring Boot 3, Java 21</td><td>Token Handler OAuth (confidential client), composición de respuestas para la SPA.</td><td>HPA; sesiones en Redis</td></tr>
+<tr><td>BFF Móvil</td><td>Spring Boot 3, Java 21</td><td>Contratos móviles, validación DPoP y atestación del dispositivo.</td><td>HPA</td></tr>
+<tr><td>MS Clientes</td><td>Spring Boot 3</td><td>Datos básicos (Core) + detalle (Complementario), caché de clientes frecuentes.</td><td>HPA · Redis</td></tr>
+<tr><td>MS Movimientos</td><td>Spring Boot 3</td><td>Histórico paginado sobre modelo de lectura alimentado por CDC del Core.</td><td>HPA · Aurora (readers)</td></tr>
+<tr><td>MS Transferencias y Pagos</td><td>Spring Boot 3</td><td>Propias, interbancarias y pagos; Saga, Outbox, idempotencia.</td><td>HPA · Aurora</td></tr>
+<tr><td>MS Límites y Riesgo <i>(nuevo)</i></td><td>Spring Boot 3, gRPC</td><td>Límites por canal/día, reglas antifraude, decisión de step-up.</td><td>HPA · Redis/Aurora</td></tr>
+<tr><td>MS Onboarding <i>(nuevo)</i></td><td>Spring Boot 3</td><td>Máquina de estados del registro, KYC, alta en el IdP.</td><td>KEDA · Aurora · S3</td></tr>
+<tr><td>MS Notificaciones <i>(nuevo)</i></td><td>Spring Boot 3</td><td>Plantillas, preferencias, envío multicanal con fallback.</td><td>KEDA (lag de Kafka)</td></tr>
+<tr><td>MS Auditoría <i>(nuevo)</i></td><td>Spring Boot 3</td><td>Persistencia inmutable y consulta de la bitácora.</td><td>KEDA · DynamoDB · S3</td></tr>
+<tr><td>Adaptador Core (ACL) <i>(nuevo)</i></td><td>Spring Boot 3</td><td>Traduce el modelo del Core, protege con Circuit Breaker/Bulkhead.</td><td>HPA</td></tr>
+<tr><td>Bus de Eventos</td><td>Amazon MSK (Kafka 3.x)</td><td>Eventos de dominio, auditoría y CDC; reprocesamiento (replay).</td><td>3 brokers / 3 AZ</td></tr>
+<tr><td>Caché</td><td>ElastiCache for Redis</td><td>Clientes frecuentes, sesiones BFF, contadores de límites.</td><td>Cluster mode, Multi-AZ</td></tr>
+<tr><td>BD Transaccional</td><td>Aurora PostgreSQL</td><td>Transferencias, saga, outbox, beneficiarios, proyección de movimientos (esquemas separados por servicio).</td><td>Global Database</td></tr>
+<tr><td>BD Auditoría</td><td>DynamoDB</td><td>Bitácora append-only con hash encadenado.</td><td>On-demand · Global Tables</td></tr>
+<tr><td>Archivo WORM</td><td>S3 Object Lock</td><td>Retención regulatoria de auditoría y evidencias de onboarding.</td><td>Lifecycle → Glacier</td></tr>
+</tbody></table>
+<div class="callout info"><b>Sobre "una base por servicio".</b> En Aurora cada microservicio tiene su propio esquema y usuario con permisos exclusivos; ningún servicio lee tablas de otro. Se comparte el clúster físico para optimizar costos en la fase inicial y se separa en clústeres dedicados cuando un servicio lo justifique por carga (decisión reversible, ver ADR-11).</div>
+
+<!-- ============================ 6. COMPONENTES ============================ -->
+<section class="landscape">
+<h1 id="componentes">6. C4 · Diagramas de Componentes</h1>
+<p><b>Mayor detalle técnico.</b> Primero una vista global de la capa de integración (microservicios, patrones, protocolos con seguridad y servicios cloud) y luego un acercamiento a los componentes internos de los contenedores más críticos.</p>
+<figure><img src="../../diagrams/png/03-c4-componentes-global.png" alt="Componentes global"><figcaption>Figura 3. C4 Nivel 3 — Vista global de componentes: borde seguro AWS, malla de servicios Istio, microservicios con sus patrones y servicios gestionados.</figcaption></figure>
+</section>
+
+<h2>6.1 Protocolos de comunicación y su seguridad</h2>
+<table>
+<thead><tr><th style="width:22%">Tramo</th><th style="width:22%">Protocolo</th><th>Seguridad aplicada</th></tr></thead>
+<tbody>
+<tr><td>App / SPA → CloudFront</td><td>HTTPS (HTTP/2, TLS 1.3)</td><td>HSTS preload, certificados ACM, pinning de clave pública en la app, WAF (OWASP Top 10, rate limiting por IP/usuario, Bot Control), Shield Advanced.</td></tr>
+<tr><td>CloudFront → API Gateway</td><td>HTTPS</td><td>Cabecera secreta de origen + WAF regional; API Gateway sólo acepta tráfico desde CloudFront.</td></tr>
+<tr><td>API Gateway → EKS</td><td>HTTPS vía VPC Link + NLB privado</td><td>Lambda Authorizer valida firma JWT (JWKS en caché), <code>aud</code>, <code>exp</code>, <code>scope</code> y prueba DPoP; validación de esquema OpenAPI.</td></tr>
+<tr><td>Servicio ↔ servicio</td><td>REST/JSON y gRPC</td><td><b>mTLS STRICT</b> con identidad SPIFFE (Istio), <code>AuthorizationPolicy</code> por servicio y método, propagación del token del usuario (token exchange RFC 8693 para reducir privilegios).</td></tr>
+<tr><td>Servicios → Kafka</td><td>Kafka protocol</td><td>TLS + autenticación IAM, ACL por tópico, esquemas Avro en Glue Schema Registry (compatibilidad BACKWARD).</td></tr>
+<tr><td>Servicios → Aurora / Redis</td><td>PostgreSQL / RESP</td><td>TLS obligatorio, autenticación IAM (sin contraseñas estáticas), cifrado KMS en reposo.</td></tr>
+<tr><td>AWS → Core / Complementario</td><td>MQ, SOAP, REST</td><td>Direct Connect privado + IPsec, mTLS de aplicación, listas blancas de IP en firewall on-premise.</td></tr>
+<tr><td>Transferencias → Red Interbancaria</td><td>ISO 20022 (pacs.008/pacs.002)</td><td>mTLS con certificados de la red, mensajes firmados, HSM para llaves.</td></tr>
+<tr><td>Onboarding → Proveedor biométrico</td><td>HTTPS REST</td><td>OAuth 2.0 client credentials, cifrado de payload biométrico, datos minimizados.</td></tr>
+</tbody></table>
+
+<h2>6.2 Componentes del MS Transferencias y Pagos</h2>
+<div class="portrait-tall"><figure><img src="../../diagrams/png/04-c4-componentes-transferencias.png" alt="Componentes transferencias"><figcaption>Figura 4. Arquitectura hexagonal del MS Transferencias: el dominio no conoce frameworks; los puertos de salida aíslan Core, red interbancaria, límites, base de datos y eventos.</figcaption></figure></div>
+<p><b>Por qué Saga y no una transacción distribuida (2PC):</b> el Core, la red interbancaria y nuestra base no comparten un coordinador transaccional; 2PC bloquearía recursos de sistemas externos y reduce la disponibilidad (teorema CAP). La Saga orquestada mantiene un estado persistente por transferencia y ejecuta <b>acciones compensatorias</b> (reverso del débito) ante un rechazo. El <b>Transactional Outbox</b> garantiza que el cambio de estado y el evento se registren en la misma transacción local, evitando el problema de "doble escritura" (dual write). La <b>Idempotency-Key</b> evita doble débito ante reintentos del cliente o de la red.</p>
+
+<section class="landscape">
+<h2 style="margin-top:0">6.3 Componentes del MS Clientes — persistencia para clientes frecuentes</h2>
+<figure><img src="../../diagrams/png/05-c4-componentes-clientes-frecuentes.png" alt="Componentes clientes frecuentes"><figcaption>Figura 5. Patrones Repository + Decorator + Cache-Aside + Strategy + Observer para clientes frecuentes (detalle en la sección 11.3).</figcaption></figure>
+</section>
+
+<h2>6.4 Componentes de la solución de Auditoría</h2>
+<div class="portrait-tall"><figure><img src="../../diagrams/png/06-c4-componentes-auditoria.png" alt="Componentes auditoría" style="max-height:200mm"><figcaption>Figura 6. Flujo de auditoría: productores → Kafka → validación y enmascaramiento → hash encadenado → DynamoDB → archivo WORM y búsqueda (detalle en la sección 12).</figcaption></figure></div>
+
+<section class="landscape">
+<h2 style="margin-top:0">6.5 Componentes de Onboarding y Autenticación</h2>
+<figure><img src="../../diagrams/png/07-c4-componentes-onboarding-auth.png" alt="Componentes onboarding"><figcaption>Figura 7. Componentes de la app, MS Onboarding (Process Manager) e IdP corporativo configurado con perfil FAPI 2.0.</figcaption></figure>
+</section>
+
+<section class="landscape">
+<h2 style="margin-top:0">6.6 Componentes de las aplicaciones Front-end</h2>
+<figure><img src="../../diagrams/png/08-c4-componentes-frontend.png" alt="Componentes front-end"><figcaption>Figura 8. SPA Angular (Feature-Sliced, Container/Presentational, Atomic Design) y App Flutter (Clean Architecture + BLoC) con módulos de seguridad.</figcaption></figure>
+</section>
+
+<!-- ============================ 7. AUTENTICACIÓN ============================ -->
+<h1 id="auth">7. Arquitectura de autenticación y autorización</h1>
+<p>El reto indica que BP ya posee un producto que implementa OAuth 2.0 y que basta con configurarlo; lo que se pide es <b>recomendar el flujo correcto según el estándar</b>. La recomendación se basa en <b>RFC 9700 (OAuth 2.0 Security Best Current Practice, 2025)</b>, el borrador de <b>OAuth 2.1</b>, <b>RFC 8252 (OAuth para apps nativas)</b>, el BCP <b>"OAuth 2.0 for Browser-Based Applications"</b> y el perfil financiero <b>FAPI 2.0 Security Profile</b> de la OpenID Foundation.</p>
+
+<h2>7.1 Evaluación de flujos OAuth 2.0</h2>
+<table>
+<thead><tr><th style="width:24%">Flujo</th><th style="width:12%">Veredicto</th><th>Motivo</th></tr></thead>
+<tbody>
+<tr><td><b>Authorization Code + PKCE</b></td><td class="ok">Recomendado</td><td>El código viaja por el navegador pero sólo sirve con el <code>code_verifier</code> que nunca sale del cliente (RFC 7636). Es el único flujo interactivo vigente en OAuth 2.1 y obligatorio en FAPI 2.0.</td></tr>
+<tr><td>+ PAR (RFC 9126)</td><td class="ok">Recomendado</td><td>Los parámetros de la autorización se envían por canal trasero autenticado: no se pueden manipular en la URL.</td></tr>
+<tr><td>+ DPoP (RFC 9449)</td><td class="ok">Recomendado (móvil)</td><td>Token ligado a una llave del dispositivo: un token robado no sirve sin la llave privada (sender-constrained).</td></tr>
+<tr><td>Implicit</td><td class="no">Prohibido</td><td>Entrega el token en el fragmento de la URL (historial, referer, extensiones). Eliminado en OAuth 2.1 y desaconsejado por RFC 9700.</td></tr>
+<tr><td>Resource Owner Password Credentials</td><td class="no">Prohibido</td><td>La app recibe la clave del usuario, impide MFA y federación, entrena al usuario a teclear su clave en cualquier pantalla.</td></tr>
+<tr><td>Client Credentials</td><td class="warn">Sólo máquina-a-máquina</td><td>Sin usuario. Se usa entre MS Onboarding y el proveedor biométrico o la API de administración del IdP.</td></tr>
+<tr><td>CIBA (OpenID)</td><td class="warn">Opcional</td><td>Autenticación desacoplada: aprobar en la app una operación iniciada en la web. Útil como evolución del step-up.</td></tr>
+</tbody></table>
+
+<h2>7.2 Recomendación por canal</h2>
+<div class="two">
+<div class="callout info"><b>SPA — patrón BFF (Token Handler).</b><br>El BFF Web es un <i>confidential client</i> (autenticación <code>private_key_jwt</code>) que ejecuta Authorization Code + PKCE + PAR. Los tokens viven en el servidor (Redis cifrado) y el navegador sólo recibe una cookie <code>__Host-</code> <b>HttpOnly, Secure, SameSite=Strict</b>. Así, un XSS no puede exfiltrar tokens. Es la opción más segura del BCP para aplicaciones en navegador.</div>
+<div class="callout info"><b>App móvil — cliente público con AppAuth.</b><br>Authorization Code + PKCE usando el <b>navegador del sistema</b> (ASWebAuthenticationSession / Custom Tabs), nunca WebViews embebidos (RFC 8252). Tokens <b>ligados con DPoP</b>; refresh token con <b>rotación y detección de reúso</b>, guardado cifrado con una llave del Secure Enclave / StrongBox que exige biometría.</div>
+</div>
+<figure><img src="../../diagrams/png/10-secuencia-login-web.png" alt="Secuencia login web" style="max-height:175mm"><figcaption>Figura 9. Secuencia de inicio de sesión de la SPA con BFF, PAR y PKCE.</figcaption></figure>
+<div class="portrait-tall"><figure><img src="../../diagrams/png/11-secuencia-login-movil-biometria.png" alt="Secuencia móvil" style="max-height:215mm"><figcaption>Figura 10. App móvil: primer ingreso con PKCE, ingresos posteriores con biometría (llave ligada al dispositivo) y step-up para operaciones sensibles.</figcaption></figure></div>
+
+<h2>7.3 Política de tokens y sesiones</h2>
+<table>
+<thead><tr><th>Artefacto</th><th>Vida útil</th><th>Protección</th></tr></thead>
+<tbody>
+<tr><td>Access token (JWT firmado PS256/ES256)</td><td>5 minutos</td><td>Audiencia por API, scopes mínimos, ligado a DPoP en móvil.</td></tr>
+<tr><td>Refresh token</td><td>Inactividad 15 min (web) / 30 días (móvil)</td><td>Rotación en cada uso; reúso detectado ⇒ revocación de toda la familia.</td></tr>
+<tr><td>Token con <code>acr=sca</code> (step-up)</td><td>2 minutos, un solo uso</td><td>Requerido para transferir a beneficiario nuevo, superar umbral o cambiar datos de contacto.</td></tr>
+<tr><td>Sesión web (cookie)</td><td>Inactividad 5 min, máx. 30 min</td><td>Revocación central desde el IdP (back-channel logout).</td></tr>
+</tbody></table>
+
+<h2>7.4 Métodos de autenticación después del onboarding</h2>
+<ul>
+<li><b>Usuario + clave + segundo factor</b> (OTP por push o TOTP) — línea base AAL2 de NIST SP 800-63B.</li>
+<li><b>Biometría del dispositivo</b> (huella / Face ID): <i>no</i> se envía la huella al banco. La biometría sólo desbloquea una llave privada no exportable del Secure Enclave / StrongBox registrada durante el onboarding; el servidor valida la firma. Es <b>posesión + inherencia</b>, equivalente a FIDO.</li>
+<li><b>Passkeys (FIDO2/WebAuthn)</b> en la web: resistentes a phishing; se recomienda como evolución para eliminar contraseñas.</li>
+<li><b>Autenticación adaptativa</b>: el IdP y el MS Límites y Riesgo evalúan dispositivo, geolocalización, velocidad de transacciones y señales de biometría conductual para exigir step-up.</li>
+</ul>
+<h3>Herramientas de industria recomendadas</h3>
+<table>
+<thead><tr><th style="width:22%">Necesidad</th><th>Opciones</th></tr></thead>
+<tbody>
+<tr><td>Servidor de identidad (si se evaluara reemplazo)</td><td>Keycloak (open source, certificable FAPI), ForgeRock / Ping Identity, Okta Customer Identity, Amazon Cognito (más limitado para FAPI).</td></tr>
+<tr><td>Protección de la app (RASP)</td><td>Promon SHIELD, Guardsquare DexGuard/iXGuard, Appdome, Talsec freeRASP.</td></tr>
+<tr><td>Fraude y biometría conductual</td><td>BioCatch, LexisNexis ThreatMetrix, Feedzai, FICO Falcon.</td></tr>
+<tr><td>Atestación del dispositivo</td><td>Apple App Attest / DeviceCheck, Google Play Integrity API.</td></tr>
+</tbody></table>
+
+<!-- ============================ 8. ONBOARDING ============================ -->
+<h1 id="onboarding">8. Integración con Onboarding (reconocimiento facial)</h1>
+<p>El onboarding es parte del flujo de <b>autenticación y autorización</b>: es el momento en que se establece la identidad (<i>identity proofing</i>, NIST SP 800-63A IAL2) y se vincula el dispositivo de confianza que luego servirá como factor de posesión. Por eso el MS Onboarding termina dando de alta al usuario y su autenticador en el IdP.</p>
+<div class="portrait-tall"><figure><img src="../../diagrams/png/12-secuencia-onboarding.png" alt="Secuencia onboarding" style="max-height:200mm"><figcaption>Figura 11. Onboarding: integridad de la app, OTP, documento, liveness + face match contra Registro Civil, KYC/AML, credenciales y vínculo del dispositivo.</figcaption></figure></div>
+<h2>8.1 Decisiones clave</h2>
+<ul>
+<li><b>Process Manager con máquina de estados persistente</b>: el registro puede interrumpirse (llamada entrante, mala señal) y reanudarse sin repetir pasos; cada transición genera un evento de auditoría.</li>
+<li><b>Proveedor especializado vs. desarrollo propio</b>: la detección de ataques de presentación (fotos, máscaras, deepfakes, inyección de video) requiere certificación <b>ISO/IEC 30107-3 (iBeta nivel 1–2)</b> y actualización constante. Se contrata un proveedor (FacePhi, Jumio, Onfido, FaceTec, o Amazon Rekognition Face Liveness como alternativa cloud nativa) detrás de un <b>adaptador anticorrupción</b> que permite cambiarlo sin tocar el dominio.</li>
+<li><b>Minimización de datos biométricos</b> (LOPDP: datos sensibles): no se guardan plantillas biométricas en BP; se almacenan el resultado, el score y la evidencia mínima cifrada con KMS en S3 con retención limitada.</li>
+<li><b>Fallback humano</b>: scores en zona gris o alertas KYC se derivan a revisión manual o agencia, reduciendo falsos rechazos sin bajar el umbral.</li>
+<li><b>Escalado independiente</b>: campañas de captación generan picos; el servicio escala con KEDA sin afectar transacciones.</li>
+</ul>
+
+<!-- ============================ 9. FRONT ============================ -->
+<h1 id="front">9. Arquitectura Front-end y Móvil</h1>
+<h2>9.1 SPA: Angular frente a React</h2>
+<table>
+<thead><tr><th style="width:22%">Criterio</th><th>Angular 19 (elegido)</th><th>React 19</th></tr></thead>
+<tbody>
+<tr><td>Naturaleza</td><td>Framework completo y opinado: router, formularios, HTTP, i18n, testing.</td><td>Librería de UI; el resto se arma con terceros.</td></tr>
+<tr><td>Seguridad por defecto</td><td><span class="ok">Sanitización automática contra XSS</span>, soporte CSRF integrado, Trusted Types.</td><td>Escapa JSX, pero el resto depende de librerías elegidas.</td></tr>
+<tr><td>Consistencia en equipos grandes</td><td><span class="ok">Alta</span>: estructura y patrones uniformes (DI, módulos/standalone, signals).</td><td>Variable entre equipos sin gobierno fuerte.</td></tr>
+<tr><td>Soporte</td><td>Ciclo LTS predecible respaldado por Google.</td><td>Ecosistema enorme, mayor oferta de talento.</td></tr>
+<tr><td>Rendimiento</td><td>Signals + zoneless + lazy loading + SSR opcional.</td><td>Excelente con React Server Components (requiere framework tipo Next.js).</td></tr>
+</tbody></table>
+<p><b>Justificación:</b> en banca prima la <b>gobernanza y la seguridad homogénea</b> sobre la flexibilidad: un framework opinado reduce la variabilidad entre equipos (ley de Conway) y trae protecciones integradas. React es válido y tiene más talento disponible; se descarta por requerir más decisiones de arquitectura por equipo.</p>
+
+<h2>9.2 App móvil: Flutter frente a React Native</h2>
+<table>
+<thead><tr><th style="width:22%">Criterio</th><th>Flutter 3 (elegido)</th><th>React Native (New Architecture)</th></tr></thead>
+<tbody>
+<tr><td>Rendimiento</td><td><span class="ok">Compilación AOT a código nativo</span>, motor gráfico propio (Impeller), 60–120 fps estables.</td><td>JSI + Fabric eliminan el bridge; muy bueno, depende de componentes nativos.</td></tr>
+<tr><td>Consistencia visual</td><td><span class="ok">Píxel-idéntica</span> en iOS y Android (renderiza sus propios widgets).</td><td>Usa componentes nativos: diferencias por plataforma.</td></tr>
+<tr><td>Seguridad / ingeniería inversa</td><td>Binario AOT + <code>--obfuscate</code>: más difícil de descompilar que un bundle JS.</td><td>Bundle JS/Hermes bytecode: requiere ofuscación adicional.</td></tr>
+<tr><td>SDKs biométricos y RASP</td><td>Plugins y <i>platform channels</i> para SDKs nativos (biometría, RASP).</td><td>Módulos nativos equivalentes.</td></tr>
+<tr><td>Reutilización con la web</td><td>Baja con Angular.</td><td>Alta si la web fuera React.</td></tr>
+<tr><td>Adopción en banca</td><td>Casos públicos en fintech y banca digital (p.ej. Nubank).</td><td>Casos públicos en grandes apps de consumo.</td></tr>
+</tbody></table>
+<p><b>Justificación:</b> se prioriza <b>rendimiento predecible, consistencia de marca y mayor resistencia a ingeniería inversa</b>. React Native sería la elección si la web fuera React y se buscara compartir lógica; como la SPA es Angular, esa ventaja desaparece.</p>
+
+<h2>9.3 Arquitectura interna de los front-ends</h2>
+<div class="two">
+<div>
+<h4>SPA Angular</h4>
+<ul>
+<li><b>Feature-Sliced</b>: una carpeta por funcionalidad con lazy loading.</li>
+<li><b>Container / Presentational</b>: componentes inteligentes manejan estado; los de presentación sólo reciben <i>inputs</i> y emiten <i>outputs</i> (fáciles de probar).</li>
+<li><b>Atomic Design</b> en el Design System (átomos → moléculas → organismos), accesible WCAG 2.2 AA.</li>
+<li><b>NgRx SignalStore</b> para estado inmutable.</li>
+<li>Seguridad: CSP estricta con nonces, SRI, Trusted Types, sin almacenamiento de tokens.</li>
+<li>Micro-frontends (Module Federation) <i>sólo</i> si varios equipos independientes lo justifican: no se adopta de inicio.</li>
+</ul>
+</div>
+<div>
+<h4>App Flutter</h4>
+<ul>
+<li><b>Clean Architecture</b>: Presentation (BLoC) → Domain (casos de uso en Dart puro) → Data (repositorios).</li>
+<li><b>Módulo de seguridad</b>: almacenamiento seguro (Keychain/Keystore), <code>local_auth</code>, detección de root/jailbreak, anti-hooking, anti-screenshots en pantallas sensibles, <b>certificate pinning</b>.</li>
+<li><b>Atestación</b> (App Attest / Play Integrity) enviada al BFF en operaciones críticas.</li>
+<li><b>Feature flags</b> y configuración remota para apagar funciones sin publicar versión.</li>
+<li>Actualización forzada por versión mínima soportada.</li>
+<li>Cumplimiento de <b>OWASP MASVS L2 + R</b>.</li>
+</ul>
+</div>
+</div>
+
+<!-- ============================ 10. INTEGRACIÓN ============================ -->
+<h1 id="integracion">10. Capa de integración, microservicios y patrones</h1>
+<h2>10.1 API Gateway</h2>
+<p>Amazon API Gateway (REST) es el único punto de entrada público. Responsabilidades: terminación TLS regional, <b>validación de esquemas OpenAPI</b>, <b>Lambda Authorizer</b> para JWT/DPoP, <b>usage plans y throttling</b> por cliente/canal, versionado por ruta (<code>/v1</code>, <code>/v2</code>), registro de acceso hacia auditoría y despliegue canary por etapa. Las reglas de negocio <b>no</b> viven en el gateway (evita el anti-patrón de "ESB inteligente").</p>
+<table>
+<thead><tr><th style="width:30%">Recurso</th><th style="width:12%">Método</th><th>Servicio destino y observaciones</th></tr></thead>
+<tbody>
+<tr><td><code>/v1/customers/me</code></td><td>GET</td><td>MS Clientes — datos básicos (Core), cacheado.</td></tr>
+<tr><td><code>/v1/customers/me/detail</code></td><td>GET</td><td>MS Clientes — detalle (Sistema Complementario), bajo demanda.</td></tr>
+<tr><td><code>/v1/accounts/{id}/movements</code></td><td>GET</td><td>MS Movimientos — paginación por cursor (keyset), filtros por fecha/tipo.</td></tr>
+<tr><td><code>/v1/transfers</code></td><td>POST</td><td>MS Transferencias — <code>Idempotency-Key</code> obligatorio, step-up según riesgo.</td></tr>
+<tr><td><code>/v1/payments</code></td><td>POST</td><td>MS Transferencias (pagos de servicios) — mismas garantías.</td></tr>
+<tr><td><code>/v1/beneficiaries</code></td><td>GET/POST</td><td>MS Transferencias — alta de beneficiario exige <code>acr=sca</code>.</td></tr>
+<tr><td><code>/v1/onboarding/*</code></td><td>POST</td><td>MS Onboarding — sólo canal móvil con atestación.</td></tr>
+</tbody></table>
+
+<h2>10.2 Servicios: los 3 base y los agregados</h2>
+<table>
+<thead><tr><th style="width:26%">Servicio</th><th>Por qué existe</th></tr></thead>
+<tbody>
+<tr><td>Consulta de datos básicos <i>(base)</i></td><td>MS Clientes. Agrega Core + Complementario; cachea clientes frecuentes.</td></tr>
+<tr><td>Consulta de movimientos <i>(base)</i></td><td>MS Movimientos. <b>Mejora de rendimiento</b>: lee de una proyección CQRS en Aurora alimentada por CDC, sin cargar al Core con consultas históricas (el Core suele ser el recurso más caro y menos escalable).</td></tr>
+<tr><td>Transferencias <i>(base)</i></td><td>MS Transferencias y Pagos. Llama servicios externos según el tipo (Core para propias, red interbancaria, facilitador de pagos).</td></tr>
+<tr><td>MS Límites y Riesgo <i>(agregado)</i></td><td>Separa reglas de montos y antifraude que cambian con frecuencia; decide el step-up.</td></tr>
+<tr><td>MS Onboarding <i>(agregado)</i></td><td>Proceso largo con estado propio y picos de campaña.</td></tr>
+<tr><td>MS Notificaciones <i>(agregado)</i></td><td>Requisito normativo; reutilizable por otros sistemas de BP (cohesión y reúso).</td></tr>
+<tr><td>MS Auditoría <i>(agregado)</i></td><td>Escritura intensiva e inmutable; consulta exclusiva para Cumplimiento.</td></tr>
+<tr><td>Adaptadores ACL <i>(agregados)</i></td><td>Aíslan el modelo del Core y del Complementario; un solo lugar para Circuit Breaker y traducción.</td></tr>
+<tr><td>BFF Web / Móvil <i>(agregados)</i></td><td>Respuestas a la medida de cada canal; evitan over-fetching y concentran la seguridad del canal.</td></tr>
+</tbody></table>
+
+<h2>10.3 Catálogo de patrones aplicados</h2>
+<table>
+<thead><tr><th style="width:22%">Patrón</th><th>Problema que resuelve</th><th style="width:24%">Dónde</th></tr></thead>
+<tbody>
+<tr><td>API Gateway</td><td>Punto único de entrada, políticas transversales.</td><td>Borde</td></tr>
+<tr><td>Backend for Frontend</td><td>Necesidades distintas por canal; tokens fuera del navegador.</td><td>BFF Web / Móvil</td></tr>
+<tr><td>Anti-Corruption Layer</td><td>Evitar que el modelo legado contamine el dominio.</td><td>Adaptadores Core / Complementario</td></tr>
+<tr><td>API Composition / Aggregator</td><td>Unir datos de 2 fuentes en una respuesta.</td><td>MS Clientes, BFF</td></tr>
+<tr><td>CQRS + CDC</td><td>Consultas históricas rápidas sin cargar al Core.</td><td>MS Movimientos</td></tr>
+<tr><td>Saga (orquestada)</td><td>Consistencia entre sistemas sin 2PC.</td><td>MS Transferencias</td></tr>
+<tr><td>Transactional Outbox</td><td>Publicar eventos sin dual write.</td><td>Transferencias, Onboarding, audit-starter</td></tr>
+<tr><td>Idempotent Receiver / Idempotency-Key</td><td>Reintentos seguros, entrega "al menos una vez".</td><td>Transferencias, consumidores Kafka</td></tr>
+<tr><td>Circuit Breaker, Retry, Timeout, Bulkhead</td><td>Fallas en cascada por dependencias lentas.</td><td>Todos los clientes remotos (Resilience4j + Istio)</td></tr>
+<tr><td>Cache-Aside + Decorator</td><td>Latencia y costo de consultas repetidas.</td><td>MS Clientes</td></tr>
+<tr><td>Strategy / Template Method</td><td>Variantes por tipo de transferencia o canal de notificación.</td><td>Transferencias, Notificaciones</td></tr>
+<tr><td>Process Manager</td><td>Proceso de negocio largo con estados.</td><td>MS Onboarding</td></tr>
+<tr><td>Event-Driven / Pub-Sub</td><td>Desacoplar notificación, auditoría y proyecciones.</td><td>Amazon MSK</td></tr>
+<tr><td>Hexagonal (Ports and Adapters)</td><td>Dominio independiente de infraestructura y testeable.</td><td>Todos los microservicios</td></tr>
+<tr><td>Strangler Fig</td><td>Migración gradual desde la banca web actual, si existe.</td><td>Ruteo en API Gateway</td></tr>
+</tbody></table>
+<section class="landscape">
+<h2 style="margin-top:0">10.4 Flujo de una transferencia interbancaria</h2>
+<figure><img src="../../diagrams/png/13-secuencia-transferencia-interbancaria.png" alt="Secuencia transferencia"><figcaption>Figura 12. Saga orquestada con compensación, Outbox, notificación y auditoría asíncronas.</figcaption></figure>
+</section>
+
+<!-- ============================ 11. DATOS ============================ -->
+<h1 id="datos">11. Arquitectura de acceso a datos y clientes frecuentes</h1>
+<h2>11.1 Persistencia políglota</h2>
+<table>
+<thead><tr><th style="width:18%">Almacén</th><th style="width:24%">Uso</th><th>Justificación</th></tr></thead>
+<tbody>
+<tr><td>Aurora PostgreSQL</td><td>Transferencias, saga, outbox, beneficiarios, proyección de movimientos.</td><td>ACID para estado transaccional; réplicas de lectura para consultas; Global Database para DR con RPO ≈ 1 s.</td></tr>
+<tr><td>DynamoDB</td><td>Auditoría.</td><td>Escritura masiva con latencia estable, escalado sin administración, Global Tables, escrituras condicionales para impedir sobrescritura.</td></tr>
+<tr><td>ElastiCache Redis</td><td>Clientes frecuentes, sesiones BFF, contadores de límites.</td><td>Latencia sub-milisegundo, estructuras (sorted sets) para frecuencia, TTL nativo.</td></tr>
+<tr><td>Amazon S3</td><td>Evidencias, archivo de auditoría, SPA.</td><td>Durabilidad 11 nueves, Object Lock WORM, ciclo de vida a Glacier.</td></tr>
+<tr><td>OpenSearch</td><td>Búsqueda en auditoría y logs.</td><td>Consultas de texto y agregaciones para investigaciones.</td></tr>
+</tbody></table>
+
+<h2>11.2 Movimientos con CQRS y CDC</h2>
+<p>Debezium (MSK Connect) lee el log de transacciones del Core y publica <code>core.movement.created</code>. El MS Movimientos proyecta estos eventos en tablas particionadas por mes e indexadas por <code>(cuenta, fecha, id)</code>, permitiendo paginación por cursor. La consistencia es <b>eventual</b> (segundos): para el saldo en línea se consulta siempre al Core; para el histórico se usa la proyección. Si el conector se retrasa, el servicio lo indica y completa los últimos minutos consultando al Core (patrón <i>read-repair</i>).</p>
+
+<h2>11.3 Persistencia para clientes frecuentes (propuesta basada en patrones)</h2>
+<p>El objetivo es que los clientes que más usan el canal obtengan sus datos en milisegundos y que el Core no reciba la misma consulta cientos de veces al día. La solución combina cinco patrones con responsabilidades claras:</p>
+<table>
+<thead><tr><th style="width:22%">Patrón</th><th>Componente</th><th>Rol</th></tr></thead>
+<tbody>
+<tr><td><b>Repository</b></td><td><code>CustomerRepository</code> (puerto)</td><td>El caso de uso pide clientes sin saber de dónde vienen.</td></tr>
+<tr><td><b>Decorator / Proxy</b></td><td><code>CachingCustomerRepository</code></td><td>Implementa la misma interfaz y envuelve al repositorio real, agregando caché sin modificarlo (principio abierto/cerrado).</td></tr>
+<tr><td><b>Cache-Aside</b></td><td>Redis</td><td>Leer caché → si falla, leer fuente → escribir caché con TTL.</td></tr>
+<tr><td><b>Strategy</b></td><td><code>TtlPolicy</code></td><td>TTL por segmento: frecuentes 30 min, resto 5 min; datos volátiles nunca se cachean (saldos).</td></tr>
+<tr><td><b>Observer</b></td><td><code>CacheInvalidationListener</code></td><td>Al cambiar un dato en el Core (evento CDC) se desaloja la clave: la caché nunca queda obsoleta más allá del TTL.</td></tr>
+<tr><td><b>Aggregator</b></td><td><code>CompositeCustomerRepository</code></td><td>Consulta Core y Complementario en paralelo con Circuit Breaker por fuente.</td></tr>
+</tbody></table>
+<p>La <b>frecuencia</b> se mide con un <i>sorted set</i> de Redis (accesos por cliente en ventana de 7 días). Un <code>CacheWarmer</code> precarga el Top-N antes de los picos conocidos (inicio de jornada, quincena, fin de mes).</p>
+<pre><span class="c">// Decorator: agrega caché sin tocar el repositorio real (hexagonal: es un adaptador)</span>
+public final class CachingCustomerRepository implements CustomerRepository {
+  private final CustomerRepository delegate;        <span class="c">// CompositeCustomerRepository</span>
+  private final CustomerCache cache;                <span class="c">// Redis, valores cifrados AES-GCM</span>
+  private final TtlPolicy ttlPolicy;                <span class="c">// Strategy</span>
+  private final FrequencyTracker frequency;
+
+  @Override
+  public Optional&lt;Customer&gt; findById(CustomerId id) {
+    frequency.record(id);
+    return cache.get(id).or(() -&gt; {                  <span class="c">// Cache-Aside</span>
+      Optional&lt;Customer&gt; fresh = delegate.findById(id);
+      fresh.ifPresent(c -&gt; cache.put(id, c, ttlPolicy.ttlFor(c, frequency.isFrequent(id))));
+      return fresh;
+    });
+  }
+}</pre>
+<section class="landscape">
+<figure style="margin-top:0"><img src="../../diagrams/png/14-secuencia-cliente-frecuente.png" alt="Secuencia cliente frecuente"><figcaption>Figura 13. Consulta de cliente frecuente: acierto en caché, fallo con agregación en paralelo e invalidación por CDC.</figcaption></figure>
+<div class="callout"><b>Alternativas evaluadas.</b> (a) <b>Read-through</b> con caché gestionando la carga: acopla la caché a las fuentes. (b) <b>Réplica completa de clientes en DynamoDB</b> vía CDC: más rápida pero duplica datos personales de 2 millones de clientes (mayor superficie bajo LOPDP) y obliga a reconciliación. (c) <b>Caché local en memoria (Caffeine)</b>: inconsistente entre réplicas. Se elige Cache-Aside + Decorator por simplicidad, mínimo dato duplicado y control explícito de invalidación.</div>
+</section>
+
+<h2>11.4 Clasificación y protección de datos</h2>
+<table>
+<thead><tr><th>Clase</th><th>Ejemplos</th><th>Controles</th></tr></thead>
+<tbody>
+<tr><td>Restringido</td><td>Biometría, credenciales, llaves</td><td>No se almacena o sólo cifrado con CMK dedicada; acceso por break-glass auditado.</td></tr>
+<tr><td>Confidencial</td><td>Cédula, cuentas, movimientos, contacto</td><td>Cifrado en reposo (KMS) y tránsito; tokenización en logs; enmascaramiento en UI.</td></tr>
+<tr><td>Interno</td><td>Métricas, configuración</td><td>Cifrado estándar, acceso por rol.</td></tr>
+</tbody></table>
+
+<!-- ============================ 12. AUDITORÍA ============================ -->
+<h1 id="auditoria">12. Solución de auditoría</h1>
+<p>Requisito: registrar <b>todas</b> las acciones del cliente. Esto significa que la auditoría no puede depender de que cada desarrollador "se acuerde" de escribir en una tabla, ni puede perder eventos si la base de auditoría está lenta, ni puede ser modificable por un administrador.</p>
+<h2>12.1 Diseño</h2>
+<ol>
+<li><b>Captura uniforme</b>: librería <code>audit-starter</code> (Spring) con anotación <code>@Audited</code>, que escribe el evento en la tabla outbox del servicio en la misma transacción del negocio. Se complementa con logs del API Gateway/WAF y eventos del IdP (login, MFA, bloqueos).</li>
+<li><b>Transporte durable</b>: tópico <code>audit.events</code> con <code>acks=all</code>, <code>min.insync.replicas=2</code>, replicación en 3 AZ.</li>
+<li><b>Procesamiento</b>: validación de esquema, enmascaramiento de PII, deduplicación por <code>eventId</code>.</li>
+<li><b>Integridad</b>: cada registro guarda <code>hash = SHA-256(hash_anterior + evento)</code> por cliente; un resumen diario se firma con una llave asimétrica de KMS. Un verificador nocturno recalcula la cadena y alerta ante cualquier ruptura (evidencia de manipulación).</li>
+<li><b>Almacenamiento</b>: DynamoDB (consulta operativa) → Streams → Firehose → <b>S3 Object Lock en modo Compliance</b> (nadie, ni la cuenta raíz, puede borrar antes del plazo) en Parquet, consultable con Athena.</li>
+<li><b>Acceso</b>: API de consulta con rol de Cumplimiento vía SSO; <b>cada consulta a la auditoría también se audita</b>.</li>
+</ol>
+<pre><span class="c">// Evento de auditoría (CloudEvents 1.0 + Avro)</span>
+{
+  "specversion": "1.0", "id": "01JF3Z9K6Q...", "source": "ms-transferencias",
+  "type": "bp.audit.transfer.executed", "time": "2026-12-11T14:03:22.118Z",
+  "subject": "customer/7f3c...",            <span class="c">// id seudonimizado</span>
+  "data": { "channel": "MOBILE", "deviceId": "d-91a...", "ip": "190.x.x.x", "geo": "EC-P",
+            "action": "TRANSFER_INTERBANK", "amount": 250.00, "currency": "USD",
+            "result": "SUCCESS", "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+            "authContext": { "acr": "sca", "amr": ["hwk", "bio"] } },
+  "prevHash": "9c1e...", "hash": "a77b..."
+}</pre>
+<div class="callout"><b>¿Por qué no Amazon QLDB?</b> Era la opción natural para un libro mayor inmutable, pero AWS anunció su fin de soporte (julio de 2025). La combinación DynamoDB + hash encadenado + S3 Object Lock ofrece verificabilidad e inmutabilidad con servicios de soporte de largo plazo.</div>
+
+<!-- ============================ 13. NOTIFICACIONES ============================ -->
+<h1 id="notificaciones">13. Notificaciones</h1>
+<p>La norma exige notificar los movimientos. Se usan <b>tres canales con al menos dos proveedores</b>, de modo que la caída de uno no deje al banco en incumplimiento.</p>
+<table>
+<thead><tr><th style="width:14%">Canal</th><th style="width:30%">Proveedor primario / alterno</th><th>Uso</th></tr></thead>
+<tbody>
+<tr><td>Push</td><td>Firebase Cloud Messaging / Apple APNs</td><td>Canal principal (inmediato, costo casi nulo). Contenido mínimo; el detalle se ve en la app.</td></tr>
+<tr><td>E-mail</td><td>Amazon SES (sistema propio en AWS) / proveedor SMTP alterno</td><td>Comprobante de cada transferencia y pago (DKIM, SPF, DMARC).</td></tr>
+<tr><td>SMS</td><td>AWS End User Messaging SMS / Twilio u operador local</td><td>Respaldo si el push no confirma entrega en 60 s, OTP y alertas de seguridad.</td></tr>
+</tbody></table>
+<ul>
+<li><b>Patrón Strategy</b> por canal y <b>Chain of Responsibility</b> para el fallback (push → SMS); plantillas versionadas por idioma.</li>
+<li><b>Idempotencia</b> por <code>eventId + canal</code> para no notificar dos veces ante reprocesos de Kafka; reintentos con backoff exponencial y <b>DLQ</b> con alerta.</li>
+<li><b>Preferencias</b> del cliente respetando mínimos regulatorios (no se puede desactivar la notificación obligatoria).</li>
+<li>Registro de entrega y lectura en auditoría como evidencia ante reclamos.</li>
+</ul>
+
+<!-- ============================ 14. INFRA ============================ -->
+<section class="landscape">
+<h1 id="infra">14. Infraestructura cloud, HA, tolerancia a fallos y DR</h1>
+<figure style="margin-top:0"><img src="../../diagrams/png/09-infraestructura-aws.png" alt="Infraestructura AWS" style="max-height:150mm"><figcaption>Figura 14. Despliegue en AWS: región primaria activa en 3 zonas de disponibilidad, región DR en Warm Standby, red híbrida redundante y cuentas de seguridad separadas.</figcaption></figure>
+</section>
+<h2>14.1 Selección de nube y región</h2>
+<p>Se elige <b>AWS</b> (ver ADR-02): madurez de los servicios gestionados requeridos (Aurora Global Database, MSK, DynamoDB Global Tables, Route 53 ARC), programas de cumplimiento para el sector financiero y presencia de proveedores de la región. Ecuador no cuenta con región AWS propia; se elige <b>us-east-1</b> como primaria y <b>us-east-2</b> como DR por <b>menor latencia de red desde Ecuador</b> (rutas de cable submarino vía el Pacífico/Caribe hacia Miami/Virginia), catálogo completo de servicios y precios más bajos. Antes de producción se validará con mediciones reales (p.ej. CloudPing / pruebas desde las agencias) y con la autorización del supervisor sobre ubicación de datos. <b>Baja latencia</b> se garantiza además con CloudFront (terminación TLS en el borde), conexiones HTTP/2 persistentes, caché de clientes frecuentes, BFF que reduce llamadas del móvil y Direct Connect dedicado hacia el Core.</p>
+
+<h2>14.2 Alta disponibilidad por capa</h2>
+<table>
+<thead><tr><th style="width:18%">Capa</th><th>Mecanismo</th><th style="width:24%">Falla tolerada</th></tr></thead>
+<tbody>
+<tr><td>DNS / borde</td><td>Route 53 (SLA 100 %), CloudFront multi-PoP, Shield Advanced.</td><td>PoP, ataques DDoS</td></tr>
+<tr><td>API</td><td>API Gateway regional gestionado multi-AZ.</td><td>AZ</td></tr>
+<tr><td>Cómputo</td><td>EKS con nodos en 3 AZ, <code>topologySpreadConstraints</code>, PodDisruptionBudgets, mínimo 3 réplicas por servicio crítico, Karpenter reemplaza nodos.</td><td>Pod, nodo, AZ</td></tr>
+<tr><td>Base relacional</td><td>Aurora: almacenamiento con 6 copias en 3 AZ, failover automático a reader (&lt; 30 s), RDS Proxy para reconexión.</td><td>Instancia, AZ</td></tr>
+<tr><td>Caché</td><td>Redis cluster mode Multi-AZ con failover automático; si cae, el sistema sigue (degrada a consulta directa).</td><td>Nodo, AZ</td></tr>
+<tr><td>Mensajería</td><td>MSK 3 brokers en 3 AZ, factor de replicación 3, <code>min.insync.replicas=2</code>.</td><td>Broker, AZ</td></tr>
+<tr><td>Auditoría</td><td>DynamoDB multi-AZ por diseño + PITR.</td><td>AZ</td></tr>
+<tr><td>Red híbrida</td><td>2 Direct Connect en ubicaciones distintas + VPN IPsec de respaldo con BGP.</td><td>Enlace, ubicación</td></tr>
+<tr><td>Dependencias externas</td><td>Circuit Breaker + fallback (p.ej. mostrar última información en caché con marca de tiempo), colas para notificaciones.</td><td>Proveedor caído</td></tr>
+</tbody></table>
+
+<h2>14.3 Estrategia de recuperación ante desastres</h2>
+<table>
+<thead><tr><th style="width:20%">Estrategia AWS</th><th style="width:12%">RTO</th><th style="width:12%">RPO</th><th style="width:12%">Costo relativo</th><th>Evaluación</th></tr></thead>
+<tbody>
+<tr><td>Backup &amp; Restore</td><td>Horas</td><td>Horas</td><td>$</td><td class="no">No cumple un canal transaccional bancario.</td></tr>
+<tr><td>Pilot Light</td><td>10s de min</td><td>Minutos</td><td>$$</td><td>Datos replicados pero sin cómputo: el aprovisionamiento en crisis es riesgoso.</td></tr>
+<tr><td><b>Warm Standby</b></td><td><b>&lt; 15 min</b></td><td><b>≈ 1 s</b></td><td><b>$$$</b></td><td class="ok">Elegido: todo desplegado y probado a escala mínima; failover rutinario y ensayado.</td></tr>
+<tr><td>Multi-site activo/activo</td><td>≈ 0</td><td>≈ 0</td><td>$$$$</td><td>Requiere escritura multi-región y resolución de conflictos en saldos: complejidad no justificada mientras el Core sea único on-premise.</td></tr>
+</tbody></table>
+<h3>Procedimiento de failover regional (runbook resumido)</h3>
+<ol>
+<li>Detección: alarmas compuestas (error rate, canaries de Synthetics, health checks de Route 53) declaran incidente Sev-1.</li>
+<li>Decisión humana (Comité de crisis) y activación del <b>switch de Route 53 ARC</b> (evita failovers por falsos positivos).</li>
+<li>Promoción de Aurora Global Database (failover gestionado) y del Global Datastore de ElastiCache.</li>
+<li>Escalado de EKS en DR (Karpenter/HPA con mínimos elevados por GitOps) y redirección de consumidores Kafka al clúster replicado.</li>
+<li>Validación con canaries y apertura gradual del tráfico. Post-mortem sin culpables.</li>
+</ol>
+<div class="callout info"><b>Ensayos:</b> game days trimestrales con AWS Fault Injection Service (pérdida de AZ, latencia hacia el Core, caída de Redis) y un simulacro anual de failover regional completo, como evidencia para el plan de continuidad exigido por el regulador.</div>
+
+<!-- ============================ 15. SEGURIDAD ============================ -->
+<h1 id="seguridad">15. Seguridad</h1>
+<h2>15.1 Defensa en profundidad</h2>
+<table>
+<thead><tr><th style="width:18%">Capa</th><th>Controles</th></tr></thead>
+<tbody>
+<tr><td>Usuario / dispositivo</td><td>MFA, biometría ligada al dispositivo, passkeys, atestación, RASP, detección de root/jailbreak, cert. pinning, notificación de cada operación.</td></tr>
+<tr><td>Borde</td><td>WAF (OWASP, reputación IP, geobloqueo opcional, rate-based), Shield Advanced, Bot Control, TLS 1.3, HSTS.</td></tr>
+<tr><td>API</td><td>Validación de esquema, Authorizer JWT/DPoP, scopes por operación, throttling, protección BOLA (el <code>customerId</code> sale del token, nunca del path).</td></tr>
+<tr><td>Servicios</td><td>mTLS STRICT, AuthorizationPolicy, imágenes distroless firmadas (cosign) y verificadas por admission controller (Kyverno), pods sin root, Pod Security Standards "restricted".</td></tr>
+<tr><td>Datos</td><td>KMS CMK por dominio, CloudHSM para llaves de pagos, cifrado de campos sensibles, tokenización, Macie para descubrimiento de PII.</td></tr>
+<tr><td>Identidad cloud</td><td>Multi-cuenta (Control Tower), SCPs, IAM Identity Center, IRSA/Pod Identity, sin llaves de larga duración, break-glass auditado.</td></tr>
+<tr><td>Detección y respuesta</td><td>GuardDuty (incl. EKS Runtime), Security Hub, Inspector, CloudTrail organizacional inmutable, SIEM, playbooks automatizados.</td></tr>
+</tbody></table>
+<h2>15.2 Modelo de amenazas (STRIDE) — resumen</h2>
+<table>
+<thead><tr><th style="width:16%">Amenaza</th><th style="width:34%">Escenario</th><th>Mitigación</th></tr></thead>
+<tbody>
+<tr><td>Spoofing</td><td>Robo de credenciales por phishing.</td><td>Passkeys/biometría ligada al dispositivo, step-up con detalle de la operación, detección de dispositivo nuevo.</td></tr>
+<tr><td>Tampering</td><td>Modificar monto en tránsito o en la app.</td><td>TLS + pinning, validación de esquema, firma del contexto de transacción en step-up, RASP.</td></tr>
+<tr><td>Repudiation</td><td>Cliente niega haber transferido.</td><td>Auditoría inmutable con <code>acr/amr</code>, dispositivo, IP y hash encadenado.</td></tr>
+<tr><td>Information disclosure</td><td>Acceso a movimientos de otro cliente (BOLA).</td><td>Identidad desde el token, autorización por recurso, pruebas DAST/IDOR automatizadas.</td></tr>
+<tr><td>Denial of service</td><td>Saturación del login o del Core.</td><td>Shield + WAF rate-based, throttling por usuario, Bulkhead hacia el Core, caché.</td></tr>
+<tr><td>Elevation of privilege</td><td>Pod comprometido llama a servicios ajenos.</td><td>mTLS con identidad + AuthorizationPolicy, mínimo privilegio IAM, segmentación de red.</td></tr>
+</tbody></table>
+
+<!-- ============================ 16. MONITOREO ============================ -->
+<section class="landscape">
+<h1 id="monitoreo">16. Monitoreo y observabilidad</h1>
+<figure style="margin-top:0"><img src="../../diagrams/png/16-observabilidad.png" alt="Observabilidad"><figcaption>Figura 15. Telemetría con OpenTelemetry → AMP / X-Ray / CloudWatch Logs → Grafana, alertas por burn-rate y auto-healing.</figcaption></figure>
+</section>
+<h2>16.1 Los tres pilares, correlacionados</h2>
+<p>Todos los servicios se instrumentan con <b>OpenTelemetry</b> (estándar abierto, evita dependencia de un proveedor). El <code>traceId</code> (W3C Trace Context) viaja desde la SPA/app hasta el Core y se escribe en logs y en el evento de auditoría, de modo que un reclamo puede reconstruirse de punta a punta. Alternativa evaluada: Datadog o Dynatrace (excelente experiencia, mayor costo por host y por GB); se mantiene la opción abierta gracias a OTel.</p>
+<h2>16.2 SLOs y alertamiento</h2>
+<table>
+<thead><tr><th>Viaje del usuario</th><th>SLI</th><th>SLO (30 días)</th><th>Alerta</th></tr></thead>
+<tbody>
+<tr><td>Inicio de sesión</td><td>% logins exitosos (excluye credencial inválida)</td><td>99,95 %</td><td>Burn-rate 14,4x en 1 h ⇒ página</td></tr>
+<tr><td>Consulta de movimientos</td><td>% respuestas &lt; 300 ms y sin error 5xx</td><td>99,9 %</td><td>Burn-rate 6x en 6 h ⇒ ticket</td></tr>
+<tr><td>Transferencia</td><td>% transferencias completadas o rechazadas con negocio (no técnico)</td><td>99,95 %</td><td>Burn-rate 14,4x en 1 h ⇒ página</td></tr>
+<tr><td>Notificación</td><td>% notificaciones entregadas &lt; 60 s</td><td>99,5 %</td><td>Lag de consumidor &gt; 5 min</td></tr>
+</tbody></table>
+<p><b>Dashboards:</b> golden signals (latencia, tráfico, errores, saturación) por servicio; métricas de negocio (transferencias por minuto, tasa de rechazo, tiempo de onboarding, aciertos de caché); estado de dependencias (Core, red interbancaria, proveedor biométrico); costos por servicio. <b>Monitoreo sintético</b> de login, consulta y transferencia de prueba cada minuto desde varias ubicaciones, y <b>RUM</b> en web y móvil para ver la experiencia real.</p>
+
+<!-- ============================ 17. OPERACIÓN ============================ -->
+<section class="landscape">
+<h1 id="operacion">17. Excelencia operativa y auto-healing</h1>
+<figure style="margin-top:0"><img src="../../diagrams/png/15-pipeline-cicd-calidad.png" alt="Pipeline"><figcaption>Figura 16. Pipeline DevSecOps con quality gates y despliegue progresivo GitOps con rollback automático.</figcaption></figure>
+</section>
+<h2>17.1 Prácticas</h2>
+<ul>
+<li><b>Infraestructura como código</b> con Terraform (módulos versionados, revisión por PR, <code>tfsec/checkov</code>), y <b>GitOps</b> con ArgoCD: el estado deseado vive en Git; cualquier deriva se corrige sola.</li>
+<li><b>Despliegues progresivos</b> (canary) con análisis automático de SLOs y rollback sin intervención humana.</li>
+<li><b>Runbooks</b> ejecutables (SSM Automation), guardia 24x7, post-mortems sin culpables y revisiones trimestrales del <b>AWS Well-Architected Framework</b> (incluida la lente Financial Services).</li>
+<li><b>Gestión de cambios</b> alineada a la norma: trazabilidad PR → ticket → despliegue → evidencia, aprobación del comité para cambios mayores.</li>
+</ul>
+<h2>17.2 Auto-healing</h2>
+<table>
+<thead><tr><th style="width:26%">Falla</th><th>Reacción automática</th></tr></thead>
+<tbody>
+<tr><td>Proceso colgado / sin memoria</td><td>Liveness probe reinicia el contenedor; readiness lo saca del balanceo mientras se recupera.</td></tr>
+<tr><td>Nodo degradado</td><td>Karpenter / ASG reemplaza el nodo; PDB garantiza capacidad mínima durante el drenado.</td></tr>
+<tr><td>Pico de carga</td><td>HPA (CPU/latencia) y KEDA (lag de Kafka) escalan pods; Karpenter agrega nodos en segundos.</td></tr>
+<tr><td>Dependencia lenta</td><td>Circuit Breaker abre, Bulkhead aísla el pool; fallback a caché; Istio reintenta con presupuesto.</td></tr>
+<tr><td>Versión defectuosa</td><td>Argo Rollouts revierte al detectar degradación del SLO durante el canary.</td></tr>
+<tr><td>Falla de instancia de BD</td><td>Aurora promueve un reader; RDS Proxy mantiene conexiones de la aplicación.</td></tr>
+<tr><td>Mensaje no procesable</td><td>Reintentos con backoff y envío a DLQ con alerta; reproceso manual controlado.</td></tr>
+</tbody></table>
+
+<!-- ============================ 18. PRUEBAS ============================ -->
+<h1 id="pruebas">18. Estrategia de pruebas (valor agregado)</h1>
+<p>Una arquitectura sin estrategia de pruebas es un plano sin cálculo estructural: se ve bien hasta que llega la carga. La estrategia sigue la <b>pirámide de pruebas</b> (muchas pruebas rápidas abajo, pocas end-to-end arriba) complementada con pruebas de contrato, resiliencia y seguridad, todas automatizadas como <i>quality gates</i> del pipeline.</p>
+<table>
+<thead><tr><th style="width:16%">Tipo</th><th style="width:30%">Qué valida</th><th style="width:24%">Herramientas</th><th>Gate</th></tr></thead>
+<tbody>
+<tr><td>Unitarias</td><td>Reglas de dominio y casos de uso (sin red ni BD).</td><td>JUnit 5, AssertJ, Mockito · Jest · flutter_test / bloc_test</td><td>Cobertura ≥ 80 % en dominio</td></tr>
+<tr><td>Mutación</td><td>Que las pruebas realmente detecten errores.</td><td>PIT (Java)</td><td>Mutation score ≥ 70 % en dominio</td></tr>
+<tr><td>Arquitectura</td><td>Reglas hexagonales y de dependencias.</td><td>ArchUnit</td><td>0 violaciones</td></tr>
+<tr><td>Integración</td><td>Adaptadores contra infraestructura real efímera.</td><td>Testcontainers (PostgreSQL, Kafka, Redis), WireMock para Core</td><td>100 % en verde</td></tr>
+<tr><td>Contrato</td><td>Compatibilidad BFF ↔ microservicios y eventos Kafka.</td><td>Pact + Pact Broker (<code>can-i-deploy</code>)</td><td>Bloquea despliegue incompatible</td></tr>
+<tr><td>End-to-end</td><td>Viajes críticos del usuario.</td><td>Playwright (web), Patrol / integration_test (móvil) en granja de dispositivos</td><td>Viajes críticos en verde</td></tr>
+<tr><td>Rendimiento</td><td>Latencia y capacidad a 2x el pico esperado; soak de 8 h.</td><td>k6 / Gatling</td><td>p95 dentro de SLO, 0 % errores</td></tr>
+<tr><td>Resiliencia / caos</td><td>Comportamiento ante pérdida de AZ, latencia del Core, caída de Redis.</td><td>AWS Fault Injection Service, Chaos Mesh</td><td>SLO se mantiene</td></tr>
+<tr><td>Seguridad</td><td>Vulnerabilidades en código, dependencias, imágenes y en ejecución.</td><td>SonarQube, Semgrep, Dependabot, Trivy, OWASP ZAP, pentest externo, MobSF</td><td>0 críticas / altas</td></tr>
+<tr><td>Accesibilidad</td><td>WCAG 2.2 AA.</td><td>axe-core, Lighthouse</td><td>0 violaciones serias</td></tr>
+<tr><td>DR</td><td>Failover regional real.</td><td>Game day con Route 53 ARC</td><td>RTO/RPO medidos dentro de objetivo</td></tr>
+</tbody></table>
+<h3>Ejemplo 1 — ArchUnit: el dominio no depende de frameworks</h3>
+<pre>@AnalyzeClasses(packages = "ec.bp.transferencias")
+class ArquitecturaHexagonalTest {
+  @ArchTest
+  static final ArchRule dominio_aislado = noClasses().that().resideInAPackage("..domain..")
+      .should().dependOnClassesThat().resideInAnyPackage("org.springframework..", "jakarta.persistence..", "..adapter..");
+
+  @ArchTest
+  static final ArchRule capas = layeredArchitecture().consideringAllDependencies()
+      .layer("Adapter").definedBy("..adapter..")
+      .layer("Application").definedBy("..application..")
+      .layer("Domain").definedBy("..domain..")
+      .whereLayer("Adapter").mayNotBeAccessedByAnyLayer()
+      .whereLayer("Application").mayOnlyBeAccessedByLayers("Adapter")
+      .whereLayer("Domain").mayOnlyBeAccessedByLayers("Application", "Adapter");
+}</pre>
+<h3>Ejemplo 2 — Pact: contrato que el BFF exige al MS Transferencias</h3>
+<pre>@ExtendWith(PactConsumerTestExt.class)
+@PactTestFor(providerName = "ms-transferencias")
+class TransferenciasContractTest {
+  @Pact(consumer = "bff-movil")
+  V4Pact crearTransferencia(PactDslWithProvider b) {
+    return b.given("cuenta 001 con saldo suficiente")
+      .uponReceiving("una transferencia propia válida")
+        .method("POST").path("/v1/transfers").headers("Idempotency-Key", "k-123")
+        .body(new PactDslJsonBody().stringType("fromAccount", "001").stringType("toAccount", "002")
+              .decimalType("amount", 50.00).stringValue("currency", "USD"))
+      .willRespondWith().status(201)
+        .body(new PactDslJsonBody().uuid("transferId").stringMatcher("status", "CONFIRMED|PENDING", "CONFIRMED"))
+      .toPact(V4Pact.class);
+  }
+
+  @Test
+  void bff_interpreta_la_respuesta(MockServer server) {
+    var resp = new TransferClient(server.getUrl()).create(new TransferRequest("001", "002", new BigDecimal("50.00")), "k-123");
+    assertThat(resp.status()).isIn("CONFIRMED", "PENDING");
+  }
+}</pre>
+<h3>Ejemplo 3 — k6: prueba de carga con umbrales como SLO</h3>
+<pre>import http from 'k6/http';
+import { check } from 'k6';
+
+export const options = {
+  scenarios: { pico_quincena: { executor: 'ramping-arrival-rate', startRate: 100, timeUnit: '1s',
+               preAllocatedVUs: 400, stages: [ { target: 1500, duration: '5m' }, { target: 3000, duration: '10m' } ] } },
+  thresholds: {                                   <span class="c">// el pipeline falla si no se cumple el SLO</span>
+    'http_req_duration{endpoint:movimientos}': ['p(95)&lt;300'],
+    'http_req_failed': ['rate&lt;0.001'],
+  },
+};
+
+export default function () {
+  const r = http.get(`${__ENV.BASE}/v1/accounts/001/movements?limit=20`,
+    { headers: { Authorization: `Bearer ${__ENV.TOKEN}` }, tags: { endpoint: 'movimientos' } });
+  check(r, { 'status 200': (x) =&gt; x.status === 200 });
+}</pre>
+
+<!-- ============================ 19. NORMATIVA ============================ -->
+<h1 id="normativa">19. Marco normativo y estándares</h1>
+<p>Elementos normativos a considerar para una entidad financiera en Ecuador, complementados con estándares internacionales de referencia. La interpretación final corresponde a las áreas Legal y de Cumplimiento de BP.</p>
+<h2>19.1 Ecuador</h2>
+<table>
+<thead><tr><th style="width:32%">Norma</th><th>Implicación en la arquitectura</th></tr></thead>
+<tbody>
+<tr><td><b>Ley Orgánica de Protección de Datos Personales (LOPDP, 2021) y su Reglamento</b></td><td>Base legal y consentimiento explícito (incluido el dato biométrico, categoría sensible); minimización; derechos de acceso, rectificación, eliminación, oposición y portabilidad; delegado de protección de datos; evaluación de impacto (DPIA) para el onboarding biométrico; notificación de vulneraciones a la autoridad y a los titulares en los plazos legales; garantías para transferencia internacional (nube fuera del país).</td></tr>
+<tr><td><b>Código Orgánico Monetario y Financiero</b></td><td>Sigilo y reserva bancaria: cifrado, control de acceso y auditoría de quién consulta información de clientes.</td></tr>
+<tr><td><b>Normas de la Superintendencia de Bancos</b> (Codificación de normas: gestión de riesgo operativo, seguridad de la información, continuidad del negocio, servicios provistos por terceros y canales electrónicos)</td><td>Notificación de transacciones al cliente, autenticación robusta en canales electrónicos, plan de continuidad probado, gestión de proveedores cloud con derecho a auditoría, registros de auditoría y retención, gestión de incidentes.</td></tr>
+<tr><td><b>Resoluciones de la Junta de Política y Regulación Financiera</b></td><td>Requisitos sobre servicios financieros, tarifas y protección al usuario financiero.</td></tr>
+<tr><td><b>Normativa de prevención de lavado de activos (UAFE)</b></td><td>KYC en onboarding, screening de listas, monitoreo transaccional y reportes; integración con el MS Límites y Riesgo.</td></tr>
+<tr><td><b>Ley de Comercio Electrónico, Firmas Electrónicas y Mensajes de Datos</b></td><td>Validez legal de aceptaciones electrónicas y comprobantes; conservación de mensajes de datos.</td></tr>
+<tr><td><b>Ley Orgánica de Defensa del Consumidor</b> y <b>Ley Orgánica para la Transformación Digital y Audiovisual</b></td><td>Transparencia, atención de reclamos con evidencia (auditoría), servicios digitales accesibles.</td></tr>
+<tr><td><b>Normas del Banco Central del Ecuador</b> sobre el Sistema de Pagos</td><td>Formatos, horarios, seguridad y conciliación de transferencias interbancarias.</td></tr>
+</tbody></table>
+<h2>19.2 Estándares internacionales</h2>
+<table>
+<thead><tr><th style="width:32%">Estándar</th><th>Uso</th></tr></thead>
+<tbody>
+<tr><td>PCI DSS v4.0.1</td><td>Si se procesan datos de tarjetas (pagos de tarjeta de crédito): segmentación del alcance, tokenización.</td></tr>
+<tr><td>ISO/IEC 27001:2022, 27017, 27018, 22301</td><td>SGSI, controles cloud, privacidad en nube, continuidad del negocio.</td></tr>
+<tr><td>NIST CSF 2.0, NIST SP 800-63-3 (A/B)</td><td>Marco de ciberseguridad; niveles de identidad (IAL2) y autenticación (AAL2).</td></tr>
+<tr><td>OWASP ASVS, MASVS, API Security Top 10</td><td>Requisitos verificables de seguridad web, móvil y APIs; base de las pruebas de seguridad.</td></tr>
+<tr><td>OpenID FAPI 2.0, RFC 9700, RFC 7636, 9126, 9449, 8252</td><td>Perfil de seguridad de OAuth para servicios financieros.</td></tr>
+<tr><td>ISO/IEC 30107-3</td><td>Detección de ataques de presentación en biometría facial.</td></tr>
+<tr><td>ISO 20022</td><td>Mensajería de pagos interbancarios.</td></tr>
+<tr><td>Principios de resiliencia operacional (Comité de Basilea, 2021)</td><td>Mapeo de servicios críticos, tolerancia a interrupciones, pruebas de escenarios severos.</td></tr>
+<tr><td>WCAG 2.2</td><td>Accesibilidad de los canales.</td></tr>
+</tbody></table>
+
+<!-- ============================ 20. COSTOS ============================ -->
+<h1 id="costos">20. Manejo de costos (FinOps)</h1>
+<p>Estimación de <b>orden de magnitud</b> para producción + DR con precios públicos on-demand de us-east-1 y el volumen de la sección 2.3. Debe validarse con AWS Pricing Calculator y la negociación comercial de BP. No incluye licencias del IdP, proveedor biométrico (cobro por verificación), SMS (tarifa por mensaje y país), circuitos del carrier ni personal.</p>
+<table>
+<thead><tr><th>Rubro</th><th>Dimensionamiento</th><th style="width:16%">USD / mes (aprox.)</th></tr></thead>
+<tbody>
+<tr><td>Amazon EKS (control planes prod + DR)</td><td>2 clústeres</td><td>150</td></tr>
+<tr><td>Nodos EKS producción</td><td>9 × m7g.xlarge (Graviton), 3 AZ</td><td>1.100</td></tr>
+<tr><td>Nodos EKS DR (warm)</td><td>3 × m7g.large</td><td>180</td></tr>
+<tr><td>Aurora PostgreSQL</td><td>1 writer + 2 readers r7g.large + 1 secundaria DR + almacenamiento/I/O</td><td>1.100</td></tr>
+<tr><td>ElastiCache Redis</td><td>3 nodos r7g.large + 2 en DR</td><td>800</td></tr>
+<tr><td>Amazon MSK</td><td>3 brokers m7g.large + almacenamiento + DR + Replicator</td><td>1.400</td></tr>
+<tr><td>DynamoDB + S3 + Athena</td><td>~50 M eventos de auditoría/mes, Global Tables, WORM</td><td>400</td></tr>
+<tr><td>API Gateway</td><td>~100 M solicitudes/mes</td><td>350</td></tr>
+<tr><td>CloudFront + WAF</td><td>~5 TB, ~200 M solicitudes, reglas gestionadas</td><td>900</td></tr>
+<tr><td>Shield Advanced</td><td>Suscripción organizacional (protección de costos por DDoS + equipo de respuesta)</td><td>3.000</td></tr>
+<tr><td>Red: Direct Connect (2 × 1 Gbps), NAT, VPC Endpoints, Transit Gateway</td><td>Puertos + horas + datos</td><td>1.300</td></tr>
+<tr><td>Observabilidad</td><td>AMP, AMG, CloudWatch Logs (~1 TB), X-Ray, OpenSearch</td><td>1.800</td></tr>
+<tr><td>Seguridad</td><td>GuardDuty, Security Hub, Inspector, Config, Macie, KMS, Secrets, CloudHSM (2 HSM)</td><td>3.900</td></tr>
+<tr><td>E-mail (SES)</td><td>~3 M correos/mes</td><td>300</td></tr>
+<tr><td><b>Total producción + DR</b></td><td></td><td><b>≈ 16.700</b></td></tr>
+<tr><td>Entornos no productivos</td><td>DEV + STAGING apagados fuera de horario, Spot</td><td>≈ 3.500</td></tr>
+</tbody></table>
+<h2>20.1 Palancas de optimización</h2>
+<ul>
+<li><b>Compute Savings Plans / Reserved Instances</b> (1–3 años) para la base estable: ahorro típico de 30–50 % en EKS, Aurora, ElastiCache y MSK.</li>
+<li><b>Graviton (ARM)</b>: mejor precio/rendimiento que x86 equivalente.</li>
+<li><b>Karpenter con consolidación</b> y Spot para entornos no productivos y workers tolerantes a interrupción.</li>
+<li><b>Caché de clientes frecuentes y CQRS</b>: reducen el consumo del Core (en mainframes, el costo por MIPS suele ser el mayor rubro oculto).</li>
+<li><b>Push como canal principal</b>: el SMS es caro; se usa sólo como respaldo y para OTP.</li>
+<li><b>Ciclo de vida en S3</b> (Glacier para auditoría &gt; 1 año), retención de logs por clase.</li>
+<li><b>Warm Standby</b> en lugar de activo/activo: ~35 % menos de costo de DR con RTO aceptable.</li>
+<li><b>Gobierno</b>: etiquetado obligatorio por servicio/equipo, AWS Budgets, Cost Anomaly Detection, showback mensual por dominio.</li>
+</ul>
+
+<!-- ============================ 21. ADR ============================ -->
+<h1 id="adr">21. Registro de decisiones de arquitectura (ADR)</h1>
+<p>Cada decisión incluye contexto, alternativas evaluadas y al menos dos justificaciones teóricas con su referencia.</p>
+
+<div class="adr"><div class="h"><span>ADR-01</span>Estilo: microservicios orientados a eventos</div><div class="b">
+<p><b>Alternativas:</b> monolito modular; SOA con ESB; serverless puro (Lambda).</p>
+<ul><li><b>Escalado y despliegue independientes</b> por dominio con cargas muy distintas — Newman, <i>Building Microservices</i> (2.ª ed.); el eje Y del <i>Scale Cube</i> (Abbott &amp; Fisher, <i>The Art of Scalability</i>).</li>
+<li><b>Aislamiento de fallas</b> (bulkheads entre dominios) y desacoplamiento temporal mediante eventos — Nygard, <i>Release It!</i>; Hohpe &amp; Woolf, <i>Enterprise Integration Patterns</i>.</li>
+<li><b>Límites por contexto acotado</b> que alinean equipos y modelo — Evans, <i>Domain-Driven Design</i>; Ley de Conway.</li></ul>
+<p><b>Trade-off:</b> mayor complejidad operativa; se mitiga con plataforma común y un número acotado de servicios. ESB descartado por centralizar lógica (punto único de falla y de cambio); Lambda puro descartado por arranques en frío y límites de conexión hacia el Core.</p></div></div>
+
+<div class="adr"><div class="h"><span>ADR-02</span>Nube pública AWS</div><div class="b">
+<p><b>Alternativas:</b> Microsoft Azure; nube privada on-premise.</p>
+<ul><li><b>Servicios gestionados para DR multi-región</b> (Aurora Global Database con RPO ≈ 1 s, DynamoDB Global Tables, Route 53 ARC) que reducen el trabajo no diferenciador — AWS Well-Architected, pilares de Fiabilidad y Excelencia Operativa.</li>
+<li><b>Elasticidad y costo variable</b> frente a capacidad on-premise dimensionada al pico — modelo de costos del cómputo en la nube (NIST SP 800-145: elasticidad, servicio medido).</li>
+<li>Azure es igualmente viable (Cosmos DB, AKS, Front Door) y sería preferible si BP tuviera un acuerdo empresarial Microsoft; se mantiene portabilidad con Kubernetes, Kafka, PostgreSQL y OpenTelemetry.</li></ul></div></div>
+
+<div class="adr"><div class="h"><span>ADR-03</span>Cómputo en Amazon EKS</div><div class="b">
+<p><b>Alternativas:</b> ECS Fargate; AWS Lambda.</p>
+<ul><li><b>Estándar abierto y portable</b> (Kubernetes, CNCF) que reduce el lock-in y habilita service mesh, GitOps y políticas como código.</li>
+<li><b>Ecosistema de resiliencia</b> (probes, PDB, HPA/KEDA, Argo Rollouts) para auto-healing y despliegue progresivo — Burns et al., <i>Kubernetes: Up and Running</i>; Google SRE Book.</li>
+<li>ECS Fargate es más simple y sería válido para un equipo pequeño; se descarta por menor soporte de malla mTLS y despliegues avanzados.</li></ul></div></div>
+
+<div class="adr"><div class="h"><span>ADR-04</span>Backend en Java 21 + Spring Boot 3</div><div class="b">
+<p><b>Alternativas:</b> .NET 8; Node.js (NestJS); Go.</p>
+<ul><li><b>Madurez en el sector financiero</b> y en integración con sistemas legados (MQ, SOAP, ISO 20022), Spring Security con soporte OAuth/DPoP, Resilience4j.</li>
+<li><b>Hilos virtuales (Project Loom)</b> para alta concurrencia de E/S con modelo de programación simple; tipado fuerte para reglas monetarias (<code>BigDecimal</code>).</li></ul></div></div>
+
+<div class="adr"><div class="h"><span>ADR-05</span>SPA en Angular</div><div class="b">
+<p><b>Alternativas:</b> React; Vue.</p>
+<ul><li><b>Seguridad por defecto</b> (sanitización contra XSS, CSRF, Trusted Types) — OWASP Cheat Sheet: Angular Security.</li>
+<li><b>Framework opinado</b> que reduce variabilidad entre equipos (consistencia arquitectónica) y ofrece LTS predecible. Detalle en 9.1.</li></ul></div></div>
+
+<div class="adr"><div class="h"><span>ADR-06</span>App móvil en Flutter</div><div class="b">
+<p><b>Alternativas:</b> React Native; nativo (Swift/Kotlin).</p>
+<ul><li><b>Compilación AOT</b>: rendimiento predecible y mayor resistencia a ingeniería inversa (OWASP MASVS-RESILIENCE).</li>
+<li><b>Un solo código con UI idéntica</b> en ambas plataformas, reduciendo costo y tiempo de pruebas. Nativo descartado por duplicar equipos. Detalle en 9.2.</li></ul></div></div>
+
+<div class="adr"><div class="h"><span>ADR-07</span>Backend for Frontend por canal</div><div class="b">
+<p><b>Alternativas:</b> API única de propósito general; GraphQL federado.</p>
+<ul><li><b>Tokens fuera del navegador</b>: BFF como Token Handler es la arquitectura más segura para SPAs según el BCP IETF <i>OAuth 2.0 for Browser-Based Applications</i>.</li>
+<li><b>Contratos a la medida de cada experiencia</b>, evitando over/under-fetching — Sam Newman, patrón BFF. GraphQL se reserva como evolución si crecen los canales.</li></ul></div></div>
+
+<div class="adr"><div class="h"><span>ADR-08</span>Authorization Code + PKCE, PAR y DPoP (perfil FAPI 2.0)</div><div class="b">
+<p><b>Alternativas:</b> Implicit; ROPC; Authorization Code sin PKCE.</p>
+<ul><li><b>RFC 9700</b> (Security BCP) y OAuth 2.1 eliminan Implicit y ROPC y exigen PKCE (RFC 7636) contra la interceptación del código.</li>
+<li><b>Tokens ligados al emisor</b> (DPoP, RFC 9449) y PAR (RFC 9126) exigidos por FAPI 2.0 para APIs financieras de alto valor.</li>
+<li><b>RFC 8252</b>: apps nativas deben usar el navegador del sistema, nunca WebViews.</li></ul></div></div>
+
+<div class="adr"><div class="h"><span>ADR-09</span>Biometría como desbloqueo de llave ligada al dispositivo</div><div class="b">
+<p><b>Alternativas:</b> enviar plantilla biométrica al servidor; "recordar contraseña" en el dispositivo.</p>
+<ul><li><b>Modelo FIDO / WebAuthn</b>: la biometría nunca sale del dispositivo; el servidor sólo valida una firma, resistente a phishing y a filtraciones masivas.</li>
+<li><b>NIST SP 800-63B</b>: la biometría debe usarse junto con un autenticador físico (posesión), no como secreto único. Minimiza datos sensibles bajo la LOPDP.</li></ul></div></div>
+
+<div class="adr"><div class="h"><span>ADR-10</span>Amazon API Gateway como punto de entrada</div><div class="b">
+<p><b>Alternativas:</b> Kong / Apigee autogestionados; sólo Ingress de Kubernetes.</p>
+<ul><li><b>Patrón API Gateway</b> (Richardson, microservices.io): políticas transversales centralizadas fuera de los servicios.</li>
+<li><b>Servicio gestionado</b> con alta disponibilidad, integración nativa con WAF, Lambda Authorizer y VPC Link, sin operar clústeres adicionales. Apigee aportaría monetización y portal avanzado, no requeridos hoy.</li></ul></div></div>
+
+<div class="adr"><div class="h"><span>ADR-11</span>Persistencia políglota y base por servicio</div><div class="b">
+<p><b>Alternativas:</b> base de datos compartida; un único motor para todo.</p>
+<ul><li><b>Database per Service</b> (Richardson): evita acoplamiento por esquema y permite evolucionar cada servicio.</li>
+<li><b>Ajuste del motor al patrón de acceso</b> — Kleppmann, <i>Designing Data-Intensive Applications</i>: ACID relacional para transacciones, clave-valor para auditoría de alta escritura, memoria para caché.</li></ul></div></div>
+
+<div class="adr"><div class="h"><span>ADR-12</span>Kafka (Amazon MSK) como bus de eventos</div><div class="b">
+<p><b>Alternativas:</b> SNS + SQS; EventBridge; RabbitMQ.</p>
+<ul><li><b>Log distribuido persistente y re-procesable</b> (replay), necesario para CDC, proyecciones CQRS y auditoría — Kreps, <i>The Log</i>; Kleppmann (DDIA, cap. 11).</li>
+<li><b>Orden por partición y alto throughput</b> con ecosistema Debezium / Kafka Connect. SNS/SQS serían más baratos para notificaciones simples pero no ofrecen replay ni CDC.</li></ul></div></div>
+
+<div class="adr"><div class="h"><span>ADR-13</span>CQRS + CDC para movimientos</div><div class="b">
+<p><b>Alternativas:</b> consultar siempre al Core; réplica nocturna (batch).</p>
+<ul><li><b>Separación de lectura y escritura</b> (Fowler, <i>CQRS</i>; Young) para optimizar consultas históricas sin afectar al sistema de registro.</li>
+<li><b>CDC basado en log</b> evita el dual write y no requiere modificar el Core — Kleppmann, DDIA; Debezium. Batch descartado por datos desactualizados.</li></ul></div></div>
+
+<div class="adr"><div class="h"><span>ADR-14</span>Saga orquestada + Transactional Outbox + idempotencia</div><div class="b">
+<p><b>Alternativas:</b> 2PC / XA; saga coreografiada.</p>
+<ul><li><b>Sagas</b> (García-Molina &amp; Salem, 1987; Richardson): consistencia eventual con compensaciones cuando no existe coordinador común; 2PC reduce disponibilidad (CAP, Brewer).</li>
+<li><b>Orquestación</b> frente a coreografía: flujo financiero visible, auditable y con un único dueño del estado; la coreografía dificulta rastrear el estado de un pago.</li>
+<li><b>Outbox</b> garantiza atomicidad entre estado y evento; la idempotencia hace seguro el "al menos una vez" (Hohpe &amp; Woolf: Idempotent Receiver).</li></ul></div></div>
+
+<div class="adr"><div class="h"><span>ADR-15</span>Clientes frecuentes: Cache-Aside + Decorator + invalidación por eventos</div><div class="b">
+<p><b>Alternativas:</b> Read-through; réplica completa en DynamoDB; caché local en memoria.</p>
+<ul><li><b>Patrón Decorator</b> (Gamma et al., GoF) y principio abierto/cerrado: se agrega caché sin modificar el repositorio ni el dominio.</li>
+<li><b>Cache-Aside</b> (Microsoft Azure Architecture Center; AWS caching best practices): control explícito de qué y cuánto cachear; la invalidación por CDC (Observer) acota la obsolescencia. Detalle en 11.3.</li></ul></div></div>
+
+<div class="adr"><div class="h"><span>ADR-16</span>Auditoría append-only con hash encadenado y WORM</div><div class="b">
+<p><b>Alternativas:</b> tabla relacional de auditoría; Amazon QLDB (fin de soporte 2025); blockchain permisionada.</p>
+<ul><li><b>Evidencia de integridad verificable</b> mediante encadenamiento criptográfico (Haber &amp; Stornetta, 1991; principio de los logs transparentes, RFC 9162).</li>
+<li><b>Inmutabilidad regulatoria</b> con almacenamiento WORM (S3 Object Lock evaluado frente a SEC 17a-4, FINRA y CFTC) y desacoplamiento asíncrono para no impactar la latencia del negocio. Blockchain descartado por complejidad sin beneficio de confianza entre partes.</li></ul></div></div>
+
+<div class="adr"><div class="h"><span>ADR-17</span>Warm Standby multi-región + 3 AZ</div><div class="b">
+<p><b>Alternativas:</b> Backup &amp; Restore; Pilot Light; activo/activo.</p>
+<ul><li><b>AWS Whitepaper "Disaster Recovery of Workloads on AWS"</b>: Warm Standby es la estrategia que alcanza RTO en minutos con costo intermedio.</li>
+<li><b>Diseño para el radio de explosión</b> (zonas y celdas) — AWS Builders' Library; activo/activo descartado por conflictos de escritura sobre saldos con un Core único (CAP).</li></ul></div></div>
+
+<div class="adr"><div class="h"><span>ADR-18</span>Service mesh Istio con mTLS</div><div class="b">
+<p><b>Alternativas:</b> TLS gestionado por cada servicio; Linkerd; AWS App Mesh (fin de soporte 2026).</p>
+<ul><li><b>Zero Trust</b> (NIST SP 800-207): autenticación y autorización en cada llamada, independiente de la red.</li>
+<li><b>Resiliencia y telemetría uniformes</b> (timeouts, reintentos, métricas) sin código repetido en cada servicio. Linkerd es más liviano; Istio se elige por políticas de autorización más ricas.</li></ul></div></div>
+
+<div class="adr"><div class="h"><span>ADR-19</span>Observabilidad con OpenTelemetry y SLOs</div><div class="b">
+<p><b>Alternativas:</b> agentes propietarios (Datadog, Dynatrace); sólo CloudWatch.</p>
+<ul><li><b>Estándar abierto CNCF</b> que evita lock-in y unifica trazas, métricas y logs.</li>
+<li><b>Alertas basadas en SLO y burn-rate</b> — Google, <i>The Site Reliability Workbook</i>, cap. 5: menos ruido, alertas sobre lo que afecta al cliente.</li></ul></div></div>
+
+<div class="adr"><div class="h"><span>ADR-20</span>Notificaciones multicanal con fallback</div><div class="b">
+<p><b>Alternativas:</b> un solo proveedor de SMS; notificaciones síncronas desde cada servicio.</p>
+<ul><li><b>Redundancia de proveedores</b> para un requisito normativo — eliminación de puntos únicos de falla (Well-Architected, Fiabilidad).</li>
+<li><b>Desacoplamiento asíncrono</b> vía eventos: la transferencia no falla si el canal de notificación falla (Hohpe &amp; Woolf, Publish-Subscribe Channel; Guaranteed Delivery).</li></ul></div></div>
+
+<!-- ============================ 22. ROADMAP Y RIESGOS ============================ -->
+<h1 id="roadmap">22. Hoja de ruta, riesgos y mitigaciones</h1>
+<h2>22.1 Hoja de ruta</h2>
+<table>
+<thead><tr><th style="width:16%">Fase</th><th style="width:14%">Duración</th><th>Entregables</th></tr></thead>
+<tbody>
+<tr><td>0 · Fundaciones</td><td>6–8 semanas</td><td>Landing zone multi-cuenta, red híbrida, EKS base, pipeline DevSecOps, IdP configurado (FAPI), observabilidad.</td></tr>
+<tr><td>1 · MVP consultas</td><td>8 semanas</td><td>Login web y móvil, MS Clientes con caché, MS Movimientos con CDC, auditoría, notificaciones.</td></tr>
+<tr><td>2 · Transacciones</td><td>10 semanas</td><td>Transferencias propias e interbancarias, pagos, límites y riesgo, step-up.</td></tr>
+<tr><td>3 · Onboarding</td><td>8 semanas</td><td>Registro con biometría facial, KYC, vínculo de dispositivo, DPIA aprobada.</td></tr>
+<tr><td>4 · Resiliencia</td><td>Continuo</td><td>Región DR, game days, simulacro de failover, optimización de costos.</td></tr>
+</tbody></table>
+<h2>22.2 Riesgos</h2>
+<table>
+<thead><tr><th style="width:28%">Riesgo</th><th style="width:12%">Impacto</th><th>Mitigación</th></tr></thead>
+<tbody>
+<tr><td>El Core no soporta la carga o no permite CDC</td><td>Alto</td><td>Caché + CQRS; Bulkhead y rate limiting hacia el Core; alternativa de CDC por eventos del propio Core o réplica de lectura.</td></tr>
+<tr><td>Autorización regulatoria para nube fuera del país</td><td>Alto</td><td>Iniciar trámite en fase 0, cifrado con llaves controladas por BP (CloudHSM / BYOK), plan de salida documentado.</td></tr>
+<tr><td>Fraude por suplantación con deepfakes</td><td>Alto</td><td>Proveedor certificado ISO 30107-3 con detección de inyección, revisión manual en zona gris, límites iniciales bajos para cuentas nuevas.</td></tr>
+<tr><td>Complejidad operativa de microservicios</td><td>Medio</td><td>Plataforma interna, plantillas de servicio (golden path), equipo SRE, número acotado de servicios.</td></tr>
+<tr><td>Latencia hacia la región</td><td>Medio</td><td>Pruebas tempranas desde Ecuador; CloudFront; evaluación de Local Zones/Outposts si fuera necesario.</td></tr>
+<tr><td>Costos por encima de lo previsto</td><td>Medio</td><td>FinOps desde el día 1, presupuestos con alertas, Savings Plans tras 3 meses de línea base.</td></tr>
+</tbody></table>
+
+<!-- ============================ 23. GLOSARIO ============================ -->
+<h1 id="glosario">23. Glosario y referencias</h1>
+<h2>23.1 Glosario</h2>
+<table>
+<thead><tr><th style="width:18%">Término</th><th>Definición</th></tr></thead>
+<tbody>
+<tr><td>ACL</td><td>Anti-Corruption Layer: capa que traduce el modelo de un sistema externo al propio.</td></tr>
+<tr><td>BFF</td><td>Backend for Frontend: backend dedicado a un canal.</td></tr>
+<tr><td>CDC</td><td>Change Data Capture: captura de cambios leyendo el log de la base de datos.</td></tr>
+<tr><td>CQRS</td><td>Separación de modelos de escritura y lectura.</td></tr>
+<tr><td>DPoP</td><td>Demonstrating Proof of Possession: liga un token a una llave del cliente.</td></tr>
+<tr><td>FAPI</td><td>Financial-grade API: perfil de seguridad OAuth/OIDC para finanzas.</td></tr>
+<tr><td>PAR</td><td>Pushed Authorization Request.</td></tr>
+<tr><td>PKCE</td><td>Proof Key for Code Exchange.</td></tr>
+<tr><td>RPO / RTO</td><td>Pérdida máxima de datos tolerada / tiempo máximo de recuperación.</td></tr>
+<tr><td>SLO / SLI</td><td>Objetivo de nivel de servicio / indicador que lo mide.</td></tr>
+<tr><td>WORM</td><td>Write Once Read Many: almacenamiento no modificable.</td></tr>
+</tbody></table>
+<h2>23.2 Referencias</h2>
+<ul class="small">
+<li>Brown, S. <i>The C4 model for visualising software architecture</i> — c4model.com.</li>
+<li>Evans, E. <i>Domain-Driven Design</i>. Addison-Wesley, 2003. · Newman, S. <i>Building Microservices</i>, 2.ª ed. O'Reilly, 2021.</li>
+<li>Richardson, C. <i>Microservices Patterns</i>. Manning, 2018 — microservices.io.</li>
+<li>Kleppmann, M. <i>Designing Data-Intensive Applications</i>. O'Reilly, 2017.</li>
+<li>Hohpe, G. &amp; Woolf, B. <i>Enterprise Integration Patterns</i>. Addison-Wesley, 2003.</li>
+<li>Gamma, E. et al. <i>Design Patterns</i>. Addison-Wesley, 1994. · Nygard, M. <i>Release It!</i>, 2.ª ed. Pragmatic, 2018.</li>
+<li>Beyer, B. et al. <i>Site Reliability Engineering</i> y <i>The Site Reliability Workbook</i>. Google / O'Reilly.</li>
+<li>IETF RFC 6749, 7636, 8252, 8693, 9126, 9162, 9449, 9700; borrador OAuth 2.1; BCP OAuth 2.0 for Browser-Based Applications.</li>
+<li>OpenID Foundation. <i>FAPI 2.0 Security Profile</i>; <i>OpenID Connect Core</i>; <i>CIBA</i>.</li>
+<li>NIST SP 800-63-3, 800-207, 800-145; NIST Cybersecurity Framework 2.0.</li>
+<li>AWS. <i>Well-Architected Framework</i> y <i>Financial Services Industry Lens</i>; <i>Disaster Recovery of Workloads on AWS</i>; <i>Amazon Builders' Library</i>.</li>
+<li>OWASP. ASVS, MASVS, API Security Top 10, Cheat Sheet Series.</li>
+<li>Ecuador: Ley Orgánica de Protección de Datos Personales y Reglamento; Código Orgánico Monetario y Financiero; normativa de la Superintendencia de Bancos y del Banco Central del Ecuador.</li>
+</ul>
+<div class="callout ok"><b>Repositorio.</b> Este documento, los diagramas en alta resolución y su código fuente (Mermaid/SVG) y el script de generación se encuentran en el repositorio público asociado al ejercicio.</div>
+</body>
+</html>

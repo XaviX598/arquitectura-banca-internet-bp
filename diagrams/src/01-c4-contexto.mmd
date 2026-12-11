@@ -1,0 +1,48 @@
+%% C4 - Nivel 1: Diagrama de Contexto (audiencia no técnica)
+flowchart LR
+    cliente(["<b>Cliente de BP</b><br/><i>[Persona]</i><br/><span style='font-size:12px'>Persona natural que consulta su histórico de movimientos y realiza transferencias y pagos desde la web o el celular.</span>"])
+    nuevo(["<b>Nuevo cliente</b><br/><i>[Persona]</i><br/><span style='font-size:12px'>Persona que se registra por primera vez desde la app móvil validando su rostro.</span>"])
+    oficial(["<b>Oficial de Cumplimiento / Seguridad BP</b><br/><i>[Persona]</i><br/><span style='font-size:12px'>Revisa la auditoría de acciones de los clientes y atiende requerimientos del regulador.</span>"])
+
+    bp["<b>Sistema de Banca por Internet BP</b><br/><i>[Sistema de software]</i><br/><span style='font-size:12px'>Permite consultar movimientos, transferir entre cuentas propias y a otros bancos, pagar servicios y registrarse con reconocimiento facial. Registra toda acción en auditoría y notifica cada movimiento.</span>"]
+
+    subgraph internos["Sistemas existentes de BP"]
+        direction TB
+        core["<b>Plataforma Core Bancario</b><br/><i>[Sistema existente]</i><br/><span style='font-size:12px'>Fuente oficial de clientes, cuentas, productos, saldos y movimientos.</span>"]
+        compl["<b>Sistema Complementario de Clientes</b><br/><i>[Sistema existente]</i><br/><span style='font-size:12px'>Información detallada del cliente: perfil ampliado, preferencias, datos de contacto.</span>"]
+        idp["<b>Servidor de Identidad OAuth 2.0</b><br/><i>[Producto corporativo configurable]</i><br/><span style='font-size:12px'>Inicia sesión a los usuarios y emite tokens de acceso.</span>"]
+    end
+
+    subgraph externos["Sistemas externos"]
+        direction TB
+        idv["<b>Proveedor de Verificación Biométrica</b><br/><i>[Sistema externo]</i><br/><span style='font-size:12px'>Compara la selfie con la cédula y detecta suplantación (prueba de vida).</span>"]
+        rc["<b>Registro Civil</b><br/><i>[Sistema externo]</i><br/><span style='font-size:12px'>Valida la identidad oficial del ciudadano.</span>"]
+        red["<b>Red de Pagos Interbancarios</b><br/><i>[Sistema externo]</i><br/><span style='font-size:12px'>Liquida transferencias hacia otros bancos (p.ej. SPI del Banco Central).</span>"]
+        email["<b>Servicio de Correo</b><br/><i>[Sistema externo / Cloud]</i><br/><span style='font-size:12px'>Envía comprobantes y alertas por e-mail.</span>"]
+        sms["<b>Servicio de SMS</b><br/><i>[Sistema externo / Cloud]</i><br/><span style='font-size:12px'>Envía alertas y códigos por mensaje de texto.</span>"]
+        push["<b>Servicio de Notificaciones Push</b><br/><i>[Sistema externo]</i><br/><span style='font-size:12px'>Google FCM / Apple APNs: avisos instantáneos al celular.</span>"]
+    end
+
+    cliente -->|"Consulta movimientos, transfiere y paga<br/>(web o app móvil)"| bp
+    nuevo -->|"Se registra con su cédula<br/>y su rostro"| bp
+    oficial -->|"Consulta la bitácora<br/>de auditoría"| bp
+    bp -->|"Lee datos básicos, productos<br/>y movimientos; registra transferencias"| core
+    bp -->|"Consulta el detalle<br/>del cliente"| compl
+    bp -->|"Delega el inicio de sesión<br/>y la emisión de permisos"| idp
+    bp -->|"Envía selfie y cédula<br/>para validar identidad"| idv
+    idv -->|"Contrasta datos<br/>oficiales"| rc
+    bp -->|"Envía transferencias<br/>a otros bancos"| red
+    bp -->|"Notifica cada movimiento"| email
+    bp -->|"Notifica cada movimiento"| sms
+    bp -->|"Notifica cada movimiento"| push
+
+    classDef person fill:#08427b,stroke:#052e56,color:#ffffff
+    classDef system fill:#1168bd,stroke:#0b4884,color:#ffffff
+    classDef existing fill:#5b7a99,stroke:#3f5770,color:#ffffff
+    classDef ext fill:#8c8c8c,stroke:#6b6b6b,color:#ffffff
+    class cliente,nuevo,oficial person
+    class bp system
+    class core,compl,idp existing
+    class idv,rc,red,email,sms,push ext
+    style internos fill:#f4f7fb,stroke:#5b7a99,stroke-dasharray:6 4
+    style externos fill:#f6f6f6,stroke:#8c8c8c,stroke-dasharray:6 4

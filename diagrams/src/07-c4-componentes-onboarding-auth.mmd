@@ -1,0 +1,53 @@
+%% C4 - Nivel 3: Componentes de Onboarding y Autenticación
+flowchart TB
+    subgraph appm["App Flutter"]
+        cam["<b>Captura guiada</b><br/><i>SDK biométrico: cédula + selfie con liveness activo/pasivo</i>"]
+        keys["<b>DeviceKeyManager</b><br/><i>par de llaves en Secure Enclave / StrongBox, protegido por biometría</i>"]
+        appauth["<b>AppAuth (OIDC)</b><br/><i>Auth Code + PKCE en navegador del sistema</i>"]
+        att["<b>Integridad de la app</b><br/><i>App Attest (iOS) · Play Integrity (Android) · RASP</i>"]
+    end
+
+    subgraph onb["MS Onboarding  ·  Process Manager"]
+        api["<b>OnboardingController</b>"]
+        sm["<b>OnboardingStateMachine</b><br/><i>INICIADO → DOC_OK → ROSTRO_OK → KYC_OK → CREDENCIALES → ACTIVO</i>"]
+        kyc["<b>KycService</b><br/><i>listas restrictivas / PEP / UAFE</i>"]
+        idvA["<b>BiometricVerificationAdapter</b><br/><i>Anti-corruption sobre el proveedor</i>"]
+        reg["<b>IdentityProvisioningAdapter</b><br/><i>crea usuario + registra llave pública del dispositivo</i>"]
+    end
+
+    subgraph idpx["IdP OAuth 2.0 corporativo (configurado)"]
+        authn["<b>Authorization Server</b><br/><i>FAPI 2.0: PAR, PKCE S256, DPoP, refresh rotation</i>"]
+        mfa["<b>Autenticadores</b><br/><i>usuario + clave · passkey FIDO2 / biometría · OTP / push</i>"]
+        pol["<b>Políticas adaptativas</b><br/><i>riesgo por dispositivo, IP, geolocalización · step-up</i>"]
+    end
+
+    prov["<b>Proveedor biométrico</b><br/><i>face match 1:1 + PAD ISO 30107-3</i>"]
+    rc["<b>Registro Civil</b>"]
+    s3[("<b>S3 cifrado (KMS)</b><br/><i>evidencias del onboarding</i>")]
+    msk[["<b>Amazon MSK</b><br/><i>onboarding.events / audit.events</i>"]]
+
+    cam -->|"HTTPS · pinning"| api
+    att -->|"token de atestación"| api
+    api --> sm
+    sm --> idvA -->|"HTTPS · OAuth2 CC"| prov
+    prov -->|"valida foto oficial"| rc
+    sm --> kyc
+    sm --> reg -->|"Admin API · mTLS"| authn
+    keys -->|"llave pública"| api
+    sm --> s3
+    sm --> msk
+    appauth -->|"/par · /authorize · /token"| authn
+    authn --> mfa
+    authn --> pol
+
+    classDef comp fill:#85bbf0,stroke:#5d82a8,color:#000
+    classDef cloud fill:#fff4e5,stroke:#ff9900,color:#232f3e,stroke-width:2px
+    classDef existing fill:#5b7a99,stroke:#3f5770,color:#fff
+    classDef ext fill:#8c8c8c,stroke:#6b6b6b,color:#fff
+    class cam,keys,appauth,att,api,sm,kyc,idvA,reg comp
+    class authn,mfa,pol existing
+    class prov,rc ext
+    class s3,msk cloud
+    style onb fill:#f3f8fe,stroke:#1168bd,stroke-width:2px,stroke-dasharray:8 4
+    style appm fill:#f3f8fe,stroke:#1168bd,stroke-dasharray:6 4
+    style idpx fill:#f2f4f7,stroke:#5b7a99,stroke-dasharray:6 4

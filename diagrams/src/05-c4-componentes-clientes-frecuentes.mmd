@@ -1,0 +1,44 @@
+%% C4 - Nivel 3: Componentes del MS Clientes - persistencia para clientes frecuentes
+flowchart TB
+    bff["<b>BFF Web / Móvil</b><br/><i>[Contenedor]</i>"]
+
+    subgraph ms["MS Clientes  ·  Spring Boot 3  ·  patrones: Repository + Decorator (Proxy de caché) + Cache-Aside + Aggregator + Observer"]
+        ctrl["<b>CustomerController</b><br/><i>GET /v1/customers/me · /me/detail</i>"]
+        svc["<b>CustomerQueryService</b><br/><i>caso de uso de consulta</i>"]
+        port["<b>«interface» CustomerRepository</b><br/><i>puerto de salida</i>"]
+        cache["<b>CachingCustomerRepository</b><br/><i>Decorator: implementa CustomerRepository y envuelve al real · Cache-Aside</i>"]
+        ttl["<b>TtlPolicy</b><br/><i>Strategy: TTL por tipo de dato y segmento (frecuente 30 min · resto 5 min)</i>"]
+        freq["<b>FrequencyTracker</b><br/><i>Redis Sorted Set: accesos por cliente en ventana de 7 días</i>"]
+        warm["<b>CacheWarmer</b><br/><i>job programado: precarga Top-N clientes frecuentes antes de picos (07:30, quincena)</i>"]
+        comp["<b>CompositeCustomerRepository</b><br/><i>Aggregator: une Core + Complementario en paralelo, Circuit Breaker por fuente</i>"]
+        inv["<b>CacheInvalidationListener</b><br/><i>Observer: consume CDC customer.changed y desaloja la clave</i>"]
+    end
+
+    redis[("<b>ElastiCache Redis</b><br/><i>customer:{id}:basic · customer:{id}:detail<br/>datos sensibles cifrados (AES-GCM, llave KMS)</i>")]
+    acl["<b>Adaptador Core (ACL)</b>"]
+    cmp["<b>Adaptador Sistema Complementario</b>"]
+    msk[["<b>Amazon MSK</b><br/><i>topic core.customer.changed (CDC)</i>"]]
+
+    bff -->|"REST · mTLS"| ctrl --> svc --> port
+    port -.->|"implementado por"| cache
+    cache -->|"1. GET (hit ≈ 2 ms)"| redis
+    cache -->|"2. miss → delega"| comp
+    cache -->|"3. SET con TTL"| redis
+    cache --> ttl
+    cache -->|"registra acceso"| freq
+    freq --> redis
+    warm -->|"lee Top-N"| freq
+    warm -->|"precarga vía"| comp
+    comp -->|"datos básicos"| acl
+    comp -->|"detalle"| cmp
+    msk -->|"evento de cambio"| inv -->|"DEL clave"| redis
+
+    classDef cont fill:#438dd5,stroke:#2e6295,color:#fff
+    classDef comp fill:#85bbf0,stroke:#5d82a8,color:#000
+    classDef port fill:#ffffff,stroke:#5d82a8,color:#1b3a5c,stroke-dasharray:4 3
+    classDef cloud fill:#fff4e5,stroke:#ff9900,color:#232f3e,stroke-width:2px
+    class bff,acl,cmp cont
+    class ctrl,svc,cache,ttl,freq,warm,comp,inv comp
+    class port port
+    class redis,msk cloud
+    style ms fill:#f3f8fe,stroke:#1168bd,stroke-width:2px,stroke-dasharray:8 4

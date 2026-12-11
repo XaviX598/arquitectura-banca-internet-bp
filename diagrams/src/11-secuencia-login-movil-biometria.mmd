@@ -1,0 +1,43 @@
+%% Secuencia: App móvil - login con biometría (llave ligada al dispositivo) y step-up para transferir
+sequenceDiagram
+    autonumber
+    actor U as Cliente
+    participant App as App Flutter
+    participant SE as Secure Enclave / StrongBox
+    participant IdP as IdP OAuth 2.0
+    participant GW as API Gateway + Authorizer
+    participant BFF as BFF Móvil
+
+    rect rgb(240,246,255)
+    Note over U,IdP: Primer ingreso tras el onboarding: Authorization Code + PKCE con AppAuth (RFC 8252)
+    App->>App: Genera code_verifier y par de llaves DPoP
+    App->>IdP: /authorize en navegador del sistema (ASWebAuthenticationSession / Custom Tabs)
+    U->>IdP: Usuario + clave + OTP
+    IdP-->>App: code (redirect por App Link / Universal Link)
+    App->>IdP: POST /token (code + verifier + DPoP proof)
+    IdP-->>App: access_token ligado a DPoP + refresh_token
+    App->>SE: Guarda refresh_token cifrado con llave protegida por biometría
+    end
+
+    rect rgb(240,255,244)
+    Note over U,IdP: Ingresos siguientes: huella o Face ID
+    U->>App: Abre la app
+    App->>SE: Solicita llave (BiometricPrompt / LocalAuthentication)
+    U->>SE: Huella / rostro
+    SE-->>App: Descifra refresh_token y firma prueba DPoP
+    App->>IdP: POST /token grant_type=refresh_token + DPoP
+    IdP->>IdP: Valida rotación, riesgo del dispositivo y DPoP
+    IdP-->>App: Nuevo access_token (acr=bio) + refresh rotado
+    end
+
+    rect rgb(255,248,235)
+    Note over U,BFF: Operación sensible: transferencia a un nuevo beneficiario
+    App->>GW: POST /v1/transfers (Bearer + DPoP)
+    GW->>BFF: Token válido
+    BFF-->>App: 401 insufficient_user_authentication (acr requerido = SCA)
+    App->>IdP: /authorize con acr_values=sca y max_age=0
+    IdP->>U: Push de aprobación u OTP con detalle de la transacción
+    U->>IdP: Aprueba
+    IdP-->>App: Token con acr=sca (vida 2 min)
+    App->>GW: Reintenta POST /v1/transfers con Idempotency-Key
+    end

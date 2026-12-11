@@ -1,0 +1,74 @@
+%% C4 - Nivel 2: Diagrama de Contenedores (audiencia técnica)
+flowchart TB
+    cliente(["<b>Cliente de BP</b><br/><i>[Persona]</i>"])
+
+    subgraph bp["Sistema de Banca por Internet BP  ·  AWS  (us-east-1 primaria / us-east-2 DR)"]
+        spa["<b>SPA Banca Web</b><br/><i>[Contenedor: Angular 19 + TypeScript]</i><br/><span style='font-size:12px'>Estáticos en S3 servidos por CloudFront.</span>"]
+        app["<b>App Móvil BP</b><br/><i>[Contenedor: Flutter 3 · iOS / Android]</i><br/><span style='font-size:12px'>Onboarding facial, biometría, consultas, transferencias y pagos.</span>"]
+        edge["<b>CDN + WAF</b><br/><i>[Cloud: CloudFront · AWS WAF · Shield Advanced]</i><br/><span style='font-size:12px'>TLS 1.3, anti-DDoS, reglas OWASP Top 10, bot control.</span>"]
+        apigw["<b>API Gateway</b><br/><i>[Cloud: Amazon API Gateway + VPC Link]</i><br/><span style='font-size:12px'>Validación JWT, throttling, cuotas, versionado de APIs.</span>"]
+        bffw["<b>BFF Web</b><br/><i>[Contenedor: Spring Boot · EKS]</i><br/><span style='font-size:12px'>Token Handler OAuth: tokens fuera del navegador, cookie HttpOnly.</span>"]
+        bffm["<b>BFF Móvil</b><br/><i>[Contenedor: Spring Boot · EKS]</i><br/><span style='font-size:12px'>Contratos móviles, validación DPoP y atestación de la app.</span>"]
+        mscli["<b>MS Clientes</b><br/><i>[Contenedor: Spring Boot · EKS]</i><br/><span style='font-size:12px'>Datos básicos + detalle. Cache-Aside para clientes frecuentes.</span>"]
+        msmov["<b>MS Movimientos</b><br/><i>[Contenedor: Spring Boot · EKS]</i><br/><span style='font-size:12px'>Histórico paginado sobre modelo de lectura (CQRS).</span>"]
+        mstrx["<b>MS Transferencias y Pagos</b><br/><i>[Contenedor: Spring Boot · EKS]</i><br/><span style='font-size:12px'>Propias, interbancarias y pagos. Saga + Outbox + idempotencia.</span>"]
+        msonb["<b>MS Onboarding</b><br/><i>[Contenedor: Spring Boot · EKS]</i><br/><span style='font-size:12px'>Orquesta KYC, biometría facial y alta del usuario en el IdP.</span>"]
+        msacl["<b>Adaptador Core (ACL)</b><br/><i>[Contenedor: Spring Boot · EKS]</i><br/><span style='font-size:12px'>Anti-Corruption Layer sobre el Core.</span>"]
+        kafka[["<b>Bus de Eventos</b><br/><i>[Cloud: Amazon MSK · Kafka]</i><br/><span style='font-size:12px'>Eventos de dominio, auditoría y CDC.</span>"]]
+        msnot["<b>MS Notificaciones</b><br/><i>[Contenedor: Spring Boot · EKS]</i><br/><span style='font-size:12px'>Plantillas, preferencias, multicanal con fallback.</span>"]
+        msaud["<b>MS Auditoría</b><br/><i>[Contenedor: Spring Boot · EKS]</i><br/><span style='font-size:12px'>Registro inmutable de toda acción del cliente.</span>"]
+        redis[("<b>Caché</b><br/><i>[Cloud: ElastiCache Redis]</i><br/><span style='font-size:12px'>Clientes frecuentes, sesiones BFF.</span>")]
+        aurora[("<b>BD Transaccional + Lectura</b><br/><i>[Cloud: Aurora PostgreSQL Global]</i><br/><span style='font-size:12px'>Transferencias, outbox, beneficiarios, réplica de movimientos.</span>")]
+        ddb[("<b>BD Auditoría</b><br/><i>[Cloud: DynamoDB Global Tables]</i><br/><span style='font-size:12px'>Append-only con hash encadenado.</span>")]
+        s3[("<b>Archivo WORM</b><br/><i>[Cloud: S3 Object Lock]</i><br/><span style='font-size:12px'>Auditoría histórica y evidencias de onboarding.</span>")]
+    end
+
+    idp["<b>Servidor de Identidad OAuth 2.0 / OIDC</b><br/><i>[Producto corporativo existente]</i>"]
+    idv["<b>Verificación Biométrica</b><br/><i>[SaaS externo: liveness + face match]</i>"]
+    compl["<b>Sistema Complementario</b><br/><i>[Existente · on-premise]</i>"]
+    core["<b>Core Bancario</b><br/><i>[Existente · on-premise]</i>"]
+    red["<b>Red Interbancaria</b><br/><i>[Externo: SPI / Switch]</i>"]
+    notif["<b>Proveedores de Notificación</b><br/><i>[Amazon SES · AWS End User Messaging SMS · FCM / APNs]</i>"]
+
+    cliente -->|"HTTPS"| spa
+    cliente -->|"Usa"| app
+    spa -->|"HTTPS / TLS 1.3<br/>cookie de sesión"| edge
+    app -->|"HTTPS + cert. pinning<br/>JWT + DPoP"| edge
+    app -.->|"OIDC Auth Code + PKCE<br/>(AppAuth)"| idp
+    edge -->|"HTTPS"| apigw
+    apigw -->|"VPC Link"| bffw
+    apigw -->|"VPC Link"| bffm
+    bffw -.->|"OIDC Auth Code<br/>+ PKCE + PAR"| idp
+    bffw --> mscli & msmov & mstrx
+    bffm --> mscli & msmov & mstrx & msonb
+    mscli -->|"Cache-Aside"| redis
+    mscli -->|"REST · Direct Connect"| compl
+    mscli --> msacl
+    mstrx --> msacl
+    msacl -->|"SOAP / REST / MQ<br/>Direct Connect + IPsec"| core
+    mstrx -->|"JDBC / TLS"| aurora
+    msmov -->|"JDBC / TLS"| aurora
+    mstrx -->|"ISO 20022 · mTLS"| red
+    msonb -->|"HTTPS · OAuth2 client credentials"| idv
+    msonb -.->|"Admin API · mTLS"| idp
+    mstrx -->|"Outbox → eventos"| kafka
+    msonb -->|"Eventos"| kafka
+    core -.->|"CDC (Debezium)"| kafka
+    kafka -->|"Consume"| msnot
+    kafka -->|"Consume"| msaud
+    kafka -->|"Consume CDC"| msmov
+    msnot -->|"HTTPS / API"| notif
+    msaud --> ddb
+    ddb -.->|"Export continuo"| s3
+
+    classDef person fill:#08427b,stroke:#052e56,color:#ffffff
+    classDef container fill:#438dd5,stroke:#2e6295,color:#ffffff
+    classDef cloud fill:#fff4e5,stroke:#ff9900,color:#232f3e,stroke-width:2px
+    classDef existing fill:#5b7a99,stroke:#3f5770,color:#ffffff
+    classDef ext fill:#8c8c8c,stroke:#6b6b6b,color:#ffffff
+    class cliente person
+    class spa,app,bffw,bffm,mscli,msmov,mstrx,msonb,msnot,msaud,msacl container
+    class edge,apigw,kafka,redis,aurora,ddb,s3 cloud
+    class idp,core,compl existing
+    class idv,red,notif ext
+    style bp fill:#fbfdff,stroke:#1168bd,stroke-width:2px,stroke-dasharray:8 4

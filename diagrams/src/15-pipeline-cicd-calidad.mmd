@@ -1,0 +1,38 @@
+%% Pipeline CI/CD con quality gates de pruebas y seguridad (DevSecOps + GitOps)
+flowchart TB
+    subgraph CI["1 · Integración continua (GitHub Actions) — cada Pull Request"]
+        direction LR
+        pr["<b>PR + revisión</b><br/><i>trunk-based · 2 aprobadores</i>"] --> b["<b>Build</b><br/><i>Maven · Angular CLI · Flutter</i>"]
+        b --> ut["<b>Unit + Mutation</b><br/><i>JUnit 5 · Jest · flutter_test · PIT · cobertura ≥ 80%</i>"]
+        ut --> arch["<b>ArchUnit</b><br/><i>reglas hexagonales</i>"]
+        arch --> sast["<b>SAST · SCA · Secrets</b><br/><i>SonarQube · Semgrep · Dependabot · gitleaks</i>"]
+        sast --> ct["<b>Contract tests</b><br/><i>Pact · can-i-deploy</i>"]
+        ct --> img["<b>Imagen</b><br/><i>distroless · SBOM Syft · firma cosign · Trivy</i>"]
+        img --> ecr["<b>Amazon ECR</b>"]
+    end
+
+    subgraph ENV["2 · Entrega continua (ArgoCD · GitOps)"]
+        direction LR
+        dev1["<b>DEV</b>"] --> it["<b>Integración + E2E</b><br/><i>Testcontainers · Playwright · Patrol · DAST ZAP · axe</i>"]
+        it --> stg["<b>STAGING</b><br/><i>réplica de prod</i>"]
+        stg --> perf["<b>Performance + Caos</b><br/><i>k6 a 2x el pico · AWS FIS · pentest</i>"]
+    end
+
+    subgraph PRD["3 · Producción progresiva"]
+        direction LR
+        cab{"<b>Aprobación</b><br/>Change Advisory"} --> canary["<b>Canary</b><br/><i>Argo Rollouts 5% → 25% → 100%</i>"]
+        canary --> an{"<b>Análisis SLO</b><br/>errores, p95"}
+        an -->|"OK"| full["<b>100% tráfico</b>"]
+        an -->|"degradación"| rb["<b>Rollback automático</b>"]
+    end
+
+    CI --> ENV --> PRD
+
+    classDef step fill:#85bbf0,stroke:#5d82a8,color:#000
+    classDef env fill:#fff4e5,stroke:#ff9900,color:#232f3e,stroke-width:2px
+    classDef bad fill:#fdecea,stroke:#c0392b,color:#7b241c
+    classDef good fill:#e6f7ec,stroke:#2e8b57,color:#145a32
+    class pr,b,ut,arch,sast,ct,img,it,perf step
+    class ecr,dev1,stg,canary env
+    class rb bad
+    class full good

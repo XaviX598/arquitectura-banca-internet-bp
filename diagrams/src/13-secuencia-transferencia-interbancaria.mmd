@@ -1,0 +1,37 @@
+%% Secuencia: Transferencia interbancaria - Saga orquestada + Outbox + notificación y auditoría asíncronas
+sequenceDiagram
+    autonumber
+    participant BFF as BFF
+    participant TRX as MS Transferencias
+    participant LIM as MS Límites y Riesgo
+    participant DB as Aurora (transfer + outbox)
+    participant ACL as Adaptador Core
+    participant SPI as Red Interbancaria
+    participant K as MSK
+    participant NOT as MS Notificaciones
+    participant AUD as MS Auditoría
+
+    BFF->>TRX: POST /v1/transfers (Idempotency-Key, token acr=sca)
+    TRX->>DB: ¿Existe Idempotency-Key? (si existe devuelve la misma respuesta)
+    TRX->>LIM: Valida límites diarios y score de fraude (gRPC)
+    LIM-->>TRX: APROBADA
+    TRX->>DB: Inserta Transfer (RESERVADA) + evento en outbox (misma transacción)
+    TRX->>ACL: Debitar cuenta origen + comisión
+    ACL-->>TRX: Débito OK (DEBITADA)
+    TRX->>SPI: pacs.008 (orden de pago firmada, mTLS)
+    alt Red acepta
+        SPI-->>TRX: pacs.002 ACCP
+        TRX->>DB: Estado CONFIRMADA + outbox TransferCompleted
+        TRX-->>BFF: 201 Created (comprobante)
+    else Red rechaza o timeout agotado
+        SPI-->>TRX: pacs.002 RJCT
+        TRX->>ACL: Compensación: reversa del débito
+        ACL-->>TRX: Reverso OK
+        TRX->>DB: Estado COMPENSADA + outbox TransferFailed
+        TRX-->>BFF: 422 con motivo
+    end
+    DB-)K: Outbox Relay (Debezium) publica eventos
+    K-)NOT: TransferCompleted / TransferFailed
+    NOT->>NOT: Push (FCM/APNs) + e-mail (SES), SMS si push falla
+    K-)AUD: AuditEvent (quién, qué, cuándo, desde dónde)
+    AUD->>AUD: Hash encadenado y escritura append-only

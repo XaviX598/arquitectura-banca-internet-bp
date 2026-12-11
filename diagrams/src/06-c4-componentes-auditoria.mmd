@@ -1,0 +1,46 @@
+%% C4 - Nivel 3: Componentes de la solución de Auditoría
+flowchart TB
+    subgraph prod["Productores de eventos de auditoría"]
+        lib["<b>audit-starter</b><br/><i>librería común Spring: anota @Audited, emite AuditEvent (CloudEvents) vía Outbox</i>"]
+        gwlog["<b>Logs de acceso API Gateway / WAF</b><br/><i>Kinesis Data Firehose</i>"]
+        idplog["<b>Eventos del IdP</b><br/><i>login, MFA, bloqueo, cambio de clave</i>"]
+    end
+
+    msk[["<b>Amazon MSK</b><br/><i>topic audit.events · acks=all · min.insync.replicas=2 · retención 7 días</i>"]]
+
+    subgraph ms["MS Auditoría  ·  Spring Boot 3"]
+        cons["<b>AuditEventConsumer</b><br/><i>idempotente por eventId · DLQ</i>"]
+        val["<b>SchemaValidator + PiiMasker</b><br/><i>valida Avro · enmascara / tokeniza PII</i>"]
+        chain["<b>HashChainer</b><br/><i>hash_n = SHA-256(hash_n-1 + evento) · firma diaria con KMS</i>"]
+        writer["<b>AuditWriter</b><br/><i>escritura condicional (no sobrescribe)</i>"]
+        qapi["<b>AuditQueryAPI</b><br/><i>REST · RBAC rol OFICIAL_CUMPLIMIENTO · todo acceso también se audita</i>"]
+        verif["<b>IntegrityVerifier</b><br/><i>job nocturno: recalcula la cadena y alerta si hay ruptura</i>"]
+    end
+
+    ddb[("<b>DynamoDB · audit_log</b><br/><i>PK cliente · SK timestamp#eventId · Global Tables · PITR</i>")]
+    fh["<b>DynamoDB Streams → Firehose</b>"]
+    s3[("<b>S3 Object Lock (Compliance)</b><br/><i>Parquet · retención regulatoria · Glacier tras 1 año</i>")]
+    ath["<b>Amazon Athena</b><br/><i>consultas históricas / regulador</i>"]
+    os[("<b>Amazon OpenSearch</b><br/><i>búsqueda y SIEM (90 días)</i>")]
+    oficial(["<b>Oficial de Cumplimiento</b>"])
+
+    lib --> msk
+    gwlog --> msk
+    idplog --> msk
+    msk --> cons --> val --> chain --> writer --> ddb
+    ddb --> fh --> s3
+    fh --> os
+    s3 --> ath
+    oficial -->|"HTTPS · SSO corporativo"| qapi
+    qapi --> ddb
+    qapi --> ath
+    verif --> ddb
+
+    classDef comp fill:#85bbf0,stroke:#5d82a8,color:#000
+    classDef cloud fill:#fff4e5,stroke:#ff9900,color:#232f3e,stroke-width:2px
+    classDef person fill:#08427b,stroke:#052e56,color:#fff
+    class lib,idplog,cons,val,chain,writer,qapi,verif comp
+    class gwlog,msk,ddb,fh,s3,ath,os cloud
+    class oficial person
+    style ms fill:#f3f8fe,stroke:#1168bd,stroke-width:2px,stroke-dasharray:8 4
+    style prod fill:#fafafa,stroke:#999,stroke-dasharray:6 4

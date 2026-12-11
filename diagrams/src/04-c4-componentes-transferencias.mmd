@@ -1,0 +1,70 @@
+%% C4 - Nivel 3: Componentes del MS Transferencias y Pagos (Arquitectura Hexagonal)
+flowchart TB
+    bff["<b>BFF Web / Móvil</b><br/><i>[Contenedor]</i>"]
+
+    subgraph ms["MS Transferencias y Pagos  ·  Spring Boot 3 / Java 21  ·  Hexagonal (Ports and Adapters)"]
+        subgraph in["Adaptadores de entrada"]
+            ctrl["<b>TransferController</b><br/><i>REST · contrato OpenAPI 3.1</i>"]
+            idem["<b>IdempotencyFilter</b><br/><i>Header Idempotency-Key, guarda respuesta 24 h</i>"]
+            sca["<b>StepUpGuard</b><br/><i>exige acr=SCA y amr=otp/hwk en el token</i>"]
+        end
+        subgraph appl["Aplicación"]
+            uc["<b>ExecuteTransferUseCase</b><br/><i>orquesta la operación</i>"]
+            saga["<b>TransferSagaOrchestrator</b><br/><i>máquina de estados persistente: RESERVADA → DEBITADA → ENVIADA → CONFIRMADA / COMPENSADA</i>"]
+        end
+        subgraph dom["Dominio (sin dependencias de framework)"]
+            agg["<b>Transfer (Aggregate Root)</b><br/><i>invariantes: monto, moneda, cuentas, estado</i>"]
+            pol["<b>TransferPolicy</b><br/><i>Strategy: Propia · Interbancaria · Pago de servicio</i>"]
+        end
+        subgraph ports["Puertos de salida"]
+            pl["LedgerPort"]
+            pi["InterbankPort"]
+            plim["LimitsPort"]
+            prep["TransferRepository"]
+            pev["DomainEventPublisher"]
+        end
+        subgraph outa["Adaptadores de salida"]
+            acl["<b>CoreLedgerAdapter</b><br/><i>Resilience4j: CircuitBreaker + Retry + TimeLimiter + Bulkhead</i>"]
+            spi["<b>SpiIso20022Adapter</b><br/><i>pacs.008 / pacs.002 · mTLS · firma XAdES</i>"]
+            lim["<b>LimitsGrpcClient</b><br/><i>gRPC · mTLS</i>"]
+            jpa["<b>JpaTransferRepository</b><br/><i>Aurora PostgreSQL</i>"]
+            outbox["<b>OutboxWriter</b><br/><i>misma transacción que el agregado</i>"]
+        end
+    end
+
+    relay["<b>Outbox Relay</b><br/><i>[Debezium Outbox Event Router]</i>"]
+    core["<b>Adaptador Core (ACL)</b>"]
+    red["<b>Red Interbancaria</b>"]
+    mslim["<b>MS Límites y Riesgo</b>"]
+    db[("<b>Aurora PostgreSQL</b><br/><i>transfer · saga_state · outbox · idempotency</i>")]
+    msk[["<b>Amazon MSK</b><br/><i>transfer.events · audit.events</i>"]]
+
+    bff -->|"POST /v1/transfers · mTLS"| idem --> sca --> ctrl --> uc
+    uc --> saga
+    saga --> agg
+    agg --> pol
+    saga --> pl & pi & plim & prep & pev
+    pl -.-> acl
+    pi -.-> spi
+    plim -.-> lim
+    prep -.-> jpa
+    pev -.-> outbox
+    acl -->|"REST · mTLS"| core
+    spi -->|"ISO 20022"| red
+    lim -->|"gRPC"| mslim
+    jpa --> db
+    outbox --> db
+    db -.->|"CDC de tabla outbox"| relay --> msk
+
+    classDef cont fill:#438dd5,stroke:#2e6295,color:#fff
+    classDef comp fill:#85bbf0,stroke:#5d82a8,color:#000
+    classDef port fill:#ffffff,stroke:#5d82a8,color:#1b3a5c,stroke-dasharray:4 3
+    classDef cloud fill:#fff4e5,stroke:#ff9900,color:#232f3e,stroke-width:2px
+    classDef ext fill:#8c8c8c,stroke:#6b6b6b,color:#fff
+    class bff,core,mslim cont
+    class ctrl,idem,sca,uc,saga,agg,pol,acl,spi,lim,jpa,outbox comp
+    class pl,pi,plim,prep,pev port
+    class relay,db,msk cloud
+    class red ext
+    style ms fill:#f3f8fe,stroke:#1168bd,stroke-width:2px,stroke-dasharray:8 4
+    style dom fill:#e6f7ec,stroke:#2e8b57

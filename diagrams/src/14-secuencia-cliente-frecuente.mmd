@@ -1,0 +1,29 @@
+%% Secuencia: consulta de datos de cliente frecuente (Cache-Aside + invalidación por CDC)
+sequenceDiagram
+    autonumber
+    participant BFF as BFF
+    participant CLI as MS Clientes
+    participant RC as Redis
+    participant AGG as CompositeCustomerRepository
+    participant CORE as Core (vía ACL)
+    participant CMP as Sistema Complementario
+    participant K as MSK (CDC)
+
+    BFF->>CLI: GET /v1/customers/me
+    CLI->>RC: GET customer:123:basic + ZINCRBY frecuencia
+    alt Cache hit (cliente frecuente)
+        RC-->>CLI: Datos (≈2 ms)
+    else Cache miss
+        CLI->>AGG: findById(123)
+        par Consulta en paralelo con Circuit Breaker
+            AGG->>CORE: Datos básicos y productos
+        and
+            AGG->>CMP: Detalle del cliente
+        end
+        AGG-->>CLI: Cliente agregado
+        CLI->>RC: SET con TTL según segmento (30 min frecuente)
+    end
+    CLI-->>BFF: 200 Cliente
+    Note over K,RC: Cambio de datos en el Core
+    K-)CLI: core.customer.changed (id 123)
+    CLI->>RC: DEL customer:123:*

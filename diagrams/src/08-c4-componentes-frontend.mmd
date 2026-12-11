@@ -1,0 +1,43 @@
+%% C4 - Nivel 3: Componentes de las aplicaciones Front-end (SPA Angular y App Flutter)
+flowchart TB
+    subgraph spa["SPA Angular 19  ·  Feature-Sliced + Container/Presentational + Atomic Design"]
+        direction TB
+        shell["<b>App Shell</b><br/><i>rutas lazy-loaded, guards de sesión</i>"]
+        feat["<b>Features</b><br/><i>movimientos · transferencias · pagos · perfil</i>"]
+        cont["<b>Smart Components</b><br/><i>(Container) conectan estado</i>"]
+        pres["<b>UI Kit / Design System</b><br/><i>(Presentational) átomos → organismos, WCAG 2.2 AA</i>"]
+        store["<b>Estado: NgRx SignalStore</b><br/><i>estado inmutable, efectos</i>"]
+        http["<b>HttpClient + Interceptors</b><br/><i>CSRF double-submit, correlación (traceparent), manejo de errores</i>"]
+        rum["<b>RUM + OpenTelemetry Web</b>"]
+        shell --> feat --> cont --> pres
+        cont --> store --> http
+    end
+
+    subgraph mob["App Flutter 3  ·  Clean Architecture + BLoC"]
+        direction TB
+        ui["<b>Presentation</b><br/><i>Widgets + BLoC/Cubit</i>"]
+        domm["<b>Domain</b><br/><i>Entities + Use Cases (Dart puro)</i>"]
+        data["<b>Data</b><br/><i>Repositories · DTOs · Dio + certificate pinning</i>"]
+        secm["<b>Security Module</b><br/><i>flutter_secure_storage (Keychain/Keystore) · local_auth · root/jailbreak detection · RASP · ofuscación</i>"]
+        auth["<b>Auth Module</b><br/><i>AppAuth PKCE · DPoP signer · refresh rotation</i>"]
+        crash["<b>Crashlytics + OTel</b>"]
+        ui --> domm --> data
+        data --> auth --> secm
+    end
+
+    bffw["<b>BFF Web</b>"]
+    bffm["<b>BFF Móvil</b>"]
+    cdn["<b>CloudFront</b><br/><i>CSP estricta, HSTS, SRI</i>"]
+
+    cdn -->|"sirve estáticos"| shell
+    http -->|"HTTPS · cookie __Host- HttpOnly SameSite=Strict"| bffw
+    data -->|"HTTPS · Bearer + DPoP"| bffm
+
+    classDef comp fill:#85bbf0,stroke:#5d82a8,color:#000
+    classDef cont fill:#438dd5,stroke:#2e6295,color:#fff
+    classDef cloud fill:#fff4e5,stroke:#ff9900,color:#232f3e,stroke-width:2px
+    class shell,feat,cont,pres,store,http,rum,ui,domm,data,secm,auth,crash comp
+    class bffw,bffm cont
+    class cdn cloud
+    style spa fill:#f3f8fe,stroke:#1168bd,stroke-dasharray:6 4
+    style mob fill:#f3f8fe,stroke:#1168bd,stroke-dasharray:6 4
